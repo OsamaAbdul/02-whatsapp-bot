@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>O2 Innovation Lab | Financial Admin Dashboard</title>
+  <meta name="description" content="Centralized Financial Accounting Management Dashboard for O2 Innovation Lab. Minimal, smooth, polished interface with Framer Motion spring physics.">
+  
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  
+  <!-- Smooth Scroll (Lenis) & Framer Motion CDN -->
+  <script src="https://unpkg.com/lenis@1.1.18/dist/lenis.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/motion@11.11.17/dist/motion.js"></script>
+
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="theme-dark">
+  <div class="app-layout" id="appLayout">
+    
+    <!-- MOBILE TOPBAR (Visible only on screens < 900px) -->
+    <header class="mobile-topbar">
+      <button class="btn-icon mobile-menu-btn" id="btnMobileSidebarToggle" aria-label="Toggle Navigation">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="brand-title">
+        <span class="brand-accent">O2</span> Lab Accounting
+      </div>
+      <button class="btn btn-sm btn-primary" id="btnMobileNewTxn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        New
+      </button>
+    </header>
+
+    <!-- SIDEBAR OVERLAY (Mobile) -->
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <!-- MAIN SIDEBAR (Collapsible, all navigation & tools integrated) -->
+    <aside class="app-sidebar" id="appSidebar">
+      <!-- Sidebar Header -->
+      <div class="sidebar-header">
+        <div class="brand-wrapper">
+          <div class="logo-mark">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+            </svg>
+          </div>
+          <div class="brand-details">
+            <div class="brand-name"><span class="brand-accent">O2</span> Innovation Lab</div>
+            <div class="brand-meta">Financial Engine</div>
+          </div>
+        </div>
+        <button class="sidebar-toggle-btn" id="btnSidebarToggle" title="Toggle Sidebar (Ctrl+B)" aria-label="Collapse sidebar">
+          <svg class="toggle-icon-collapse" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+          <svg class="toggle-icon-expand" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+
+      <!-- Live Connection Pill -->
+      <div class="sidebar-status-box">
+        <div class="live-status-pill">
+          <span class="pulse-dot"></span>
+          <span class="status-label">Live WhatsApp Ledger</span>
+        </div>
+      </div>
+
+      <!-- Primary Action CTA -->
+      <div class="sidebar-cta-wrap">
+        <button class="btn btn-primary btn-block" id="btnNewTransaction">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span class="btn-text">Record Transaction</span>
+        </button>
+      </div>
+
+      <!-- Navigation Section -->
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">LEDGER SECTIONS</div>
+        
+        <button class="nav-item active" data-tab="transactions" id="navItemTransactions">
+          <div class="nav-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          </div>
+          <span class="nav-label">All Transactions</span>
+          <span class="nav-count" id="navTxnCount">0</span>
+        </button>
+
+        <button class="nav-item" data-tab="debts" id="navItemDebts">
+          <div class="nav-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </div>
+          <span class="nav-label">Debts & Receivables</span>
+          <span class="nav-badge" id="navUnpaidBadge">0</span>
+        </button>
+
+        <button class="nav-item" data-tab="analytics" id="navItemAnalytics">
+          <div class="nav-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+          </div>
+          <span class="nav-label">Cash Flow Trends</span>
+        </button>
+
+        <button class="nav-item" data-tab="reminders" id="navItemReminders">
+          <div class="nav-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          </div>
+          <span class="nav-label">Liabilities & Schedule</span>
+        </button>
+      </nav>
+
+      <!-- Grouped Actions Dropdown -->
+      <div class="sidebar-dropdown-group">
+        <div class="nav-section-label">SYSTEM TOOLS</div>
+        <div class="dropdown" id="toolsDropdown">
+          <button class="btn btn-outline btn-block dropdown-trigger" id="btnToolsDropdown">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            <span class="btn-text">Actions & Export</span>
+            <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          
+          <div class="dropdown-menu" id="toolsMenu">
+            <a class="dropdown-item" href="/api/admin/export/csv" id="btnExportCsv">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Download CSV Ledger</span>
+            </a>
+            <button class="dropdown-item" id="btnSyncLedger">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              <span>Sync with WhatsApp</span>
+            </button>
+            <div class="dropdown-divider"></div>
+            <button class="dropdown-item" id="btnScanQrModal">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+              <span>WhatsApp QR Session</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sidebar Footer -->
+      <div class="sidebar-footer">
+        <div class="system-info-chip">
+          <div class="sys-dot"></div>
+          <div class="sys-text">
+            <strong>OpenWA Gateway</strong>
+            <span>Port 2785 &bull; SQLite WAL</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT AREA -->
+    <main class="app-content">
+      <!-- Minimal Header Bar -->
+      <div class="content-header">
+        <div class="breadcrumbs">
+          <span class="crumb-root">02 Accounting</span>
+          <span class="crumb-sep">/</span>
+          <span class="crumb-current" id="crumbCurrentTab">Transactions</span>
+        </div>
+
+        <div class="header-right">
+          <div class="quick-search-pill" id="quickSearchTrigger" title="Press Ctrl+K to search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <span>Quick search...</span>
+            <kbd>⌘K</kbd>
+          </div>
+          <button class="btn btn-sm btn-outline" id="btnQuickRefresh" title="Refresh data">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Deep Link Targeted Record Banner -->
+      <div class="deeplink-alert" id="deeplinkBanner" style="display: none;">
+        <div class="deeplink-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+        </div>
+        <div class="deeplink-msg">
+          Targeted Record from WhatsApp: <strong id="deeplinkRecordId">--</strong>
+        </div>
+        <button class="alert-dismiss" id="btnCloseDeeplink" aria-label="Dismiss banner">&times;</button>
+      </div>
+
+      <div class="content-scrollable">
+        <!-- Top Executive KPI Metric Cards -->
+        <section class="kpi-grid">
+          <!-- Total Inflow -->
+          <div class="kpi-card card-income" id="cardIncome">
+            <div class="kpi-top">
+              <span class="kpi-title">Total Inflow</span>
+              <div class="kpi-icon-wrap icon-income">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+              </div>
+            </div>
+            <div class="kpi-val" id="kpiTotalIncome">₦0</div>
+            <div class="kpi-sub">
+              <span class="chip chip-income">Verified Income</span>
+              <span class="sub-text" id="kpiIncomeCount">0 entries</span>
+            </div>
+          </div>
+
+          <!-- Total Outflow -->
+          <div class="kpi-card card-expense" id="cardExpense">
+            <div class="kpi-top">
+              <span class="kpi-title">Total Outflow</span>
+              <div class="kpi-icon-wrap icon-expense">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+              </div>
+            </div>
+            <div class="kpi-val" id="kpiTotalExpenses">₦0</div>
+            <div class="kpi-sub">
+              <span class="chip chip-expense">Expenditures</span>
+              <span class="sub-text" id="kpiExpenseCount">0 entries</span>
+            </div>
+          </div>
+
+          <!-- Net Position -->
+          <div class="kpi-card card-net" id="cardNet">
+            <div class="kpi-top">
+              <span class="kpi-title">Net Cash Position</span>
+              <div class="kpi-icon-wrap icon-net">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              </div>
+            </div>
+            <div class="kpi-val" id="kpiNetCashFlow">₦0</div>
+            <div class="kpi-sub">
+              <span class="chip" id="kpiNetTag">Surplus / Profit</span>
+              <span class="sub-text">Inflow - Outflow</span>
+            </div>
+          </div>
+
+          <!-- Receivables Due -->
+          <div class="kpi-card card-debt" id="cardDebt">
+            <div class="kpi-top">
+              <span class="kpi-title">Receivables Due</span>
+              <div class="kpi-icon-wrap icon-debt">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              </div>
+            </div>
+            <div class="kpi-val" id="kpiTotalDebts">₦0</div>
+            <div class="kpi-sub">
+              <span class="chip chip-debt" id="kpiUnpaidCountTag">0 Unpaid</span>
+              <span class="sub-text">Customer Balance</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 1: TRANSACTIONS TAB -->
+        <section class="tab-pane active" id="viewTransactions">
+          <div class="glass-panel">
+            <!-- Filter & Toolbar -->
+            <div class="toolbar">
+              <div class="search-input-wrap">
+                <svg class="search-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="searchInput" placeholder="Filter by description, entity, amount, ID..." autocomplete="off">
+                <button class="btn-clear-search" id="btnClearSearch" style="display: none;">&times;</button>
+              </div>
+
+              <div class="toolbar-actions">
+                <!-- Segmented Type Selector -->
+                <div class="segmented-control">
+                  <button class="seg-btn active" data-type="ALL">All</button>
+                  <button class="seg-btn" data-type="INCOME">Income</button>
+                  <button class="seg-btn" data-type="EXPENSE">Expense</button>
+                </div>
+
+                <!-- Grouped Dropdown for Filters -->
+                <div class="dropdown" id="filtersDropdown">
+                  <button class="btn btn-outline dropdown-trigger" id="btnFilterDropTrigger">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                    <span>Filters</span>
+                    <svg class="chevron-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="dropdown-menu dropdown-menu-right filter-popover" id="filtersDropMenu">
+                    <div class="popover-section">
+                      <label class="popover-label">Category</label>
+                      <select class="custom-select" id="filterCategory">
+                        <option value="ALL">All Categories</option>
+                      </select>
+                    </div>
+                    <div class="popover-section">
+                      <label class="popover-label">Date Range</label>
+                      <select class="custom-select" id="filterDateRange">
+                        <option value="ALL">All Time</option>
+                        <option value="TODAY">Today</option>
+                        <option value="THIS_WEEK">This Week</option>
+                        <option value="THIS_MONTH">This Month</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Transactions Table -->
+            <div class="table-container">
+              <table class="minimal-table" id="transactionsTable">
+                <thead>
+                  <tr>
+                    <th width="120">Type</th>
+                    <th width="130">Date</th>
+                    <th>Description & WhatsApp Ingress</th>
+                    <th width="180">Category & Entity</th>
+                    <th width="170" class="text-right">Amount</th>
+                    <th width="70" class="text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="transactionsTableBody">
+                  <tr>
+                    <td colspan="6" class="table-loading">
+                      <div class="loader-spinner"></div>
+                      <span>Loading ledger data...</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Table Pagination Bar -->
+            <div class="table-pagination">
+              <div class="stat-text" id="tableStats">Showing 0 of 0 records</div>
+              <div class="pagination-buttons">
+                <button class="btn btn-sm btn-outline" id="btnPrevPage" disabled>Previous</button>
+                <span class="page-badge" id="pageIndicator">Page 1</span>
+                <button class="btn btn-sm btn-outline" id="btnNextPage" disabled>Next</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: DEBTS & RECEIVABLES TAB -->
+        <section class="tab-pane" id="viewDebts">
+          <div class="glass-panel">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-heading">Customer Receivables & Outstanding Debts</h2>
+                <p class="panel-subtext">Monitor pending balances, follow up dates, and settlement status.</p>
+              </div>
+              <div class="segmented-control">
+                <button class="seg-btn active" data-debt-filter="ALL">All Debts</button>
+                <button class="seg-btn" data-debt-filter="UNPAID">Unpaid</button>
+                <button class="seg-btn" data-debt-filter="SETTLED">Settled</button>
+              </div>
+            </div>
+
+            <div class="table-container">
+              <table class="minimal-table">
+                <thead>
+                  <tr>
+                    <th>Customer Name</th>
+                    <th width="170">Amount Due</th>
+                    <th width="140">Due Date</th>
+                    <th width="130">Status</th>
+                    <th>Notes</th>
+                    <th width="150" class="text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="debtsTableBody">
+                  <tr>
+                    <td colspan="6" class="table-loading">
+                      <div class="loader-spinner"></div>
+                      <span>Loading receivables...</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: ANALYTICS & TRENDS -->
+        <section class="tab-pane" id="viewAnalytics">
+          <div class="analytics-layout">
+            <div class="glass-panel">
+              <div class="panel-head">
+                <h3 class="panel-heading">14-Day Inflow vs Outflow</h3>
+                <span class="chip">Daily Cash Flow</span>
+              </div>
+              <div class="chart-box" id="cashFlowChartContainer"></div>
+            </div>
+
+            <div class="glass-panel">
+              <div class="panel-head">
+                <h3 class="panel-heading">Top Expense Distribution</h3>
+                <span class="chip">Categories</span>
+              </div>
+              <div class="categories-progress-list" id="categoryDistributionList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: REMINDERS & LIABILITIES -->
+        <section class="tab-pane" id="viewReminders">
+          <div class="glass-panel">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-heading">Scheduled Reminders & Liabilities</h2>
+                <p class="panel-subtext">Automated digest schedule (Monday 8:45 AM & Daily 12:00 PM).</p>
+              </div>
+            </div>
+            <div class="reminders-list" id="remindersContainer"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL / DRAWER: EDIT / MANAGE TRANSACTION RECORD (Framer Motion Animated) -->
+  <div class="modal-overlay" id="modalManageTxn" style="display: none;">
+    <div class="modal-box" id="modalManageBox">
+      <div class="modal-top">
+        <div class="modal-title-group">
+          <div class="modal-tag">TRANSACTION RECORD</div>
+          <h3 class="modal-title">Manage Transaction</h3>
+          <div class="modal-id-pill"><code id="modalTxnIdDisplay">--</code></div>
+        </div>
+        <button class="btn-close-modal" id="btnCloseModalTxn" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div class="modal-content">
+        <!-- Original Raw Message Snippet -->
+        <div class="raw-whatsapp-card" id="modalRawMessageBox">
+          <div class="raw-card-header">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Original WhatsApp Ingress Message</span>
+          </div>
+          <div class="raw-card-text" id="modalRawMessageText">--</div>
+        </div>
+
+        <form id="formEditTxn">
+          <div class="form-grid">
+            <div class="form-field">
+              <label class="field-label">Transaction Type</label>
+              <div class="type-toggle-switch">
+                <button type="button" class="type-btn active" id="btnToggleIncome" data-type="INCOME">Income (Inflow)</button>
+                <button type="button" class="type-btn" id="btnToggleExpense" data-type="EXPENSE">Expense (Outflow)</button>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label class="field-label" for="inputTxnAmount">Amount (₦ NGN)</label>
+              <input type="number" step="0.01" min="0" class="input-text mono" id="inputTxnAmount" required placeholder="50000">
+            </div>
+
+            <div class="form-field">
+              <label class="field-label" for="inputTxnDate">Transaction Date</label>
+              <input type="date" class="input-text" id="inputTxnDate" required>
+            </div>
+
+            <div class="form-field">
+              <label class="field-label" for="inputTxnCategory">Category</label>
+              <input type="text" class="input-text" id="inputTxnCategory" list="categoryDataList" required placeholder="Internet, Logistics...">
+              <datalist id="categoryDataList"></datalist>
+            </div>
+
+            <div class="form-field full-span">
+              <label class="field-label" for="inputTxnDescription">Description</label>
+              <input type="text" class="input-text" id="inputTxnDescription" required placeholder="Transaction description">
+            </div>
+
+            <div class="form-field full-span">
+              <label class="field-label" for="inputTxnPayee">Entity / Payer / Payee</label>
+              <input type="text" class="input-text" id="inputTxnPayee" placeholder="Client or vendor name">
+            </div>
+          </div>
+          <input type="hidden" id="inputTxnId">
+        </form>
+      </div>
+
+      <div class="modal-bottom">
+        <button type="button" class="btn btn-danger" id="btnDeleteTxn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          Delete
+        </button>
+        <div class="bottom-actions">
+          <button type="button" class="btn btn-outline" id="btnCancelEditTxn">Cancel</button>
+          <button type="button" class="btn btn-primary" id="btnSaveTxn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+            Save Changes
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD NEW RECORD -->
+  <div class="modal-overlay" id="modalAddTxn" style="display: none;">
+    <div class="modal-box" id="modalAddBox">
+      <div class="modal-top">
+        <div class="modal-title-group">
+          <div class="modal-tag">MANUAL ENTRY</div>
+          <h3 class="modal-title">Record Transaction</h3>
+        </div>
+        <button class="btn-close-modal" id="btnCloseModalAdd">&times;</button>
+      </div>
+
+      <div class="modal-content">
+        <form id="formAddTxn">
+          <div class="form-grid">
+            <div class="form-field">
+              <label class="field-label">Type</label>
+              <div class="type-toggle-switch">
+                <button type="button" class="type-btn active" id="btnAddToggleIncome" data-type="INCOME">Income</button>
+                <button type="button" class="type-btn" id="btnAddToggleExpense" data-type="EXPENSE">Expense</button>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label class="field-label" for="inputAddAmount">Amount (₦ NGN)</label>
+              <input type="number" step="0.01" min="0" class="input-text mono" id="inputAddAmount" required placeholder="100000">
+            </div>
+
+            <div class="form-field">
+              <label class="field-label" for="inputAddDate">Date</label>
+              <input type="date" class="input-text" id="inputAddDate" required>
+            </div>
+
+            <div class="form-field">
+              <label class="field-label" for="inputAddCategory">Category</label>
+              <input type="text" class="input-text" id="inputAddCategory" list="categoryDataList" required placeholder="Consulting, Hardware...">
+            </div>
+
+            <div class="form-field full-span">
+              <label class="field-label" for="inputAddDescription">Description</label>
+              <input type="text" class="input-text" id="inputAddDescription" required placeholder="Summary of transaction">
+            </div>
+
+            <div class="form-field full-span">
+              <label class="field-label" for="inputAddPayee">Entity / Client / Vendor</label>
+              <input type="text" class="input-text" id="inputAddPayee" placeholder="Client or vendor name">
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <div class="modal-bottom">
+        <div class="bottom-actions" style="margin-left: auto;">
+          <button type="button" class="btn btn-outline" id="btnCancelAdd">Cancel</button>
+          <button type="button" class="btn btn-primary" id="btnConfirmAdd">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+            Record Entry
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Stack -->
+  <div class="toast-stack" id="toastContainer"></div>
+
+  <!-- Application Engine -->
+  <script src="/js/app.js"></script>
+</body>
+</html>

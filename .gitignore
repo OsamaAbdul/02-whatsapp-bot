@@ -1,0 +1,53 @@
+# Dependencies
+node_modules/
+*/node_modules/
+*/*/node_modules/
+
+# Environment files with secrets
+**/.env
+**/.env.local
+**/.env.development
+**/.env.test
+**/.env.production
+!**/.env.example
+
+# Next.js & Build outputs
+.next/
+*/.next/
+out/
+*/out/
+dist/
+*/dist/
+build/
+*/build/
+*.tsbuildinfo
+
+# SQLite databases & session caches
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+bot/data/
+OpenWA/data/
+.wwebjs_auth/
+.wwebjs_cache/
+
+# Local test & debug files
+*.log
+npm-debug.log*
+scratch_*.js
+save_qr.js
+qr.png
+qr.html
+test_receipt.png
+
+# System & IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.gemini/
+.agents/
+*.exe
+
