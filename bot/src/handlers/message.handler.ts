@@ -210,12 +210,35 @@ export async function confirmAndPostReceipt(
   );
 }
 
+const unauthorizedReplyCooldown = new Map<string, number>();
+
+export async function notifyUnauthorizedUser(chatId: string, senderIdentifier: string) {
+  if (!chatId || chatId.endsWith('@g.us')) return;
+  const now = Date.now();
+  const lastSent = unauthorizedReplyCooldown.get(chatId) || 0;
+  if (now - lastSent < 10 * 60 * 1000) return;
+
+  unauthorizedReplyCooldown.set(chatId, now);
+  const cleanId = (senderIdentifier || chatId).split('@')[0];
+  try {
+    await OpenWAService.sendText(
+      chatId,
+      `🚫 *Unauthorized Account*\n\n` +
+      `Your WhatsApp account (*${cleanId}*) is not authorized to record or view financial entries on this bot.\n` +
+      `Please ask your admin to add your ID under *Team Access* in the dashboard.`
+    );
+  } catch (err: any) {
+    console.warn('Failed to send unauthorized notice:', err?.message || err);
+  }
+}
+
 export async function handleIncomingMessage(data: any) {
   const chatId = data.chatId || (data.fromMe ? (data.to || data.from) : data.from);
   const senderIdentifier = data.sender?.pn || data.from || chatId;
 
   if (!data.fromMe && !LedgerRepository.isAuthorizedPhone(config.companyId, senderIdentifier)) {
     console.warn(`🚫 Blocked unauthorized WhatsApp message from: ${senderIdentifier}`);
+    await notifyUnauthorizedUser(chatId, senderIdentifier);
     return;
   }
   const isImage = data.type === 'image' || 
@@ -263,9 +286,17 @@ export async function handleIncomingMessage(data: any) {
     }
   }
 
-  // Case C: Text Message
+  // Case C: Text Message (or non-image document)
   const text = (data.body || '').trim();
-  if (!text) return;
+  if (!text) {
+    if (data.type === 'document') {
+      await OpenWAService.sendText(
+        chatId,
+        '📄 I received your document, but I currently scan receipts from *images* (JPG/PNG) or text messages. Please send a photo/screenshot of the receipt or type the transaction.'
+      );
+    }
+    return;
+  }
 
   // Conversational acknowledgement check (Scenario 4)
   if (text.toLowerCase() === 'thank you' || text.toLowerCase() === 'thanks') {
@@ -545,10 +576,14 @@ export async function handleIncomingMessage(data: any) {
     await OpenWAService.sendText(chatId, aiResult.user_response_text || "I am your 02 Innovation Lab accounting assistant. You can log income, expenses, upload receipts, or ask for your financial status.");
   } catch (err: any) {
     console.error('Error handling message:', err);
-    await OpenWAService.sendText(
-      chatId,
-      `⚠️ Could not process entry: ${err.message || 'Please check format.'}`
-    );
+    try {
+      await OpenWAService.sendText(
+        chatId,
+        `⚠️ Could not process entry: ${err.message || 'Please check format.'}`
+      );
+    } catch (sendErr: any) {
+      console.error('Failed to send error reply via OpenWA:', sendErr?.message || sendErr);
+    }
   }
 }
 

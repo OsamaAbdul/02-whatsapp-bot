@@ -122,23 +122,16 @@ Return ONLY a valid JSON object without commentary matching this structure:
 }`;
 
   try {
-    let rawText = '';
-    try {
-      const res = await gemini.interactions.create({
-        model: 'models/gemini-3.5-flash-lite',
-        input: `${systemPrompt}\n\nIncoming WhatsApp Message to parse:\n"${text}"`
-      });
-      const step = res.steps?.at(-1) as any;
-      const textItem = step?.content?.find((c: any) => c.text);
-      rawText = textItem?.text || '';
-    } catch {
-      // Fallback to models.generateContent if interactions has an issue
-      const genRes = await gemini.models.generateContent({
+    const genRes = await Promise.race([
+      gemini.models.generateContent({
         model: 'gemini-3.5-flash-lite',
         contents: `${systemPrompt}\n\nIncoming WhatsApp Message to parse:\n"${text}"`
-      });
-      rawText = genRes.text || '';
-    }
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Gemini NLP timeout (4s)')), 4000)
+      )
+    ]);
+    const rawText = genRes.text || '';
 
     if (!rawText) return null;
     const cleanJson = rawText.replace(/```json\n?|\n?```/g, '').trim();

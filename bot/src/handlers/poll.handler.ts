@@ -1,6 +1,6 @@
 import { LedgerRepository } from '../db/index.js';
 import { OpenWAService } from '../services/openwa.service.js';
-import { executeDebtAction, confirmAndPostReceipt } from './message.handler.js';
+import { executeDebtAction, confirmAndPostReceipt, notifyUnauthorizedUser } from './message.handler.js';
 import { config } from '../config.js';
 
 export async function handlePollVote(data: any) {
@@ -9,6 +9,7 @@ export async function handlePollVote(data: any) {
 
   if (!data.fromMe && !LedgerRepository.isAuthorizedPhone(config.companyId, senderIdentifier)) {
     console.warn(`🚫 Blocked unauthorized WhatsApp poll vote from: ${senderIdentifier}`);
+    await notifyUnauthorizedUser(chatId, senderIdentifier);
     return;
   }
   const pollCreationMessageId = data.pollMessageId || data.pollCreationMessageId || data.quotedMessageId;
