@@ -307,6 +307,26 @@ export async function handleIncomingMessage(data: any) {
     return;
   }
 
+  // Zero-AI Quick Menu & Help Triggers
+  if (/^(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|menu|help|start|options|who\s+are\s+you|what\s+can\s+you\s+do)[!?.]*$/i.test(text)) {
+    await sendMainMenu(chatId);
+    return;
+  }
+
+  // Zero-AI Fast-Path Database Queries (instant response even when AI is down)
+  if (/(?:who\s+(?:owes|is\s+owing)|^(?:debts?|debtors?|receivables?))\b/i.test(text) && !/\d/.test(text)) {
+    await handleDebtsQuery(chatId);
+    return;
+  }
+  if (/^(?:what(?:'s|\s+is|\s+are)\s+(?:my|our|the)\s+)?(?:total\s+)?expenses?(?:\s+so\s+far)?\??$/i.test(text)) {
+    await handleExpensesQuery(chatId);
+    return;
+  }
+  if (/^(?:stats?|balance|summary|finances?|records?|status|what(?:'s|\s+is)\s+the\s+balance|let\s+me\s+see\s+all\s+transactions)\??$/i.test(text)) {
+    await handleFinancialStatusQuery(chatId, 'ALL');
+    return;
+  }
+
   // Timeframe Report Requests (matching the Filter Dropdown: Today, This Week, This Month, All Time)
   if (/^(?:report\s+)?today(?:'?s\s+report)?$/i.test(text) || text.toLowerCase() === 'today') {
     await handleFinancialStatusQuery(chatId, 'TODAY');
@@ -327,6 +347,13 @@ export async function handleIncomingMessage(data: any) {
 
   // Context-aware Quick Action Shortcuts:
   const pendingAction = LedgerRepository.getLatestPollActionByChat(chatId);
+
+  // 0. Main Menu numbered selection (1-6) when MAIN_MENU is active
+  if (pendingAction?.action_type === 'MAIN_MENU' && /^[1-6]$/.test(text)) {
+    LedgerRepository.deletePollAction(pendingAction.poll_id);
+    await executeMenuOption(chatId, text);
+    return;
+  }
 
   // 1. Confirm Receipt & Post to Books ("confirm", "post", "save", "yes")
   if (/^(?:confirm(?:\s+receipt|\s+transaction)?|post(?:\s+to\s+books)?|yes|save)$/i.test(text)) {
@@ -739,6 +766,128 @@ async function handleFinancialStatusQuery(chatId: string, range: 'ALL' | 'TODAY'
     filename,
     `📄 Download your official ${rangeInfo.label} statement`
   );
+}
+
+export async function handleExpensesQuery(chatId: string) {
+  const summary = LedgerRepository.getFilteredSummary(config.companyId);
+  const { transactions } = LedgerRepository.getAllTransactions({
+    companyId: config.companyId,
+    type: 'EXPENSE',
+    limit: 8,
+    offset: 0
+  });
+
+  let msg = `📉 *Total Expenses:* ₦${summary.expenses.toLocaleString()}\n`;
+  if (summary.categories?.length > 0) {
+    msg += `\n*Top Expense Categories:*\n`;
+    for (const c of summary.categories.slice(0, 5)) {
+      msg += `• ${c.category}: ₦${c.total.toLocaleString()}\n`;
+    }
+  }
+  if (transactions.length > 0) {
+    msg += `\n*Recent Expenses:*\n`;
+    for (const t of transactions.slice(0, 5)) {
+      msg += `🔴 ₦${t.amount.toLocaleString()} — ${t.description} (${t.transaction_date})\n`;
+    }
+  } else {
+    msg += `\n_No expenses recorded yet._`;
+  }
+  msg += `\n🔗 View all: ${config.adminBaseUrl}/dashboard`;
+  await OpenWAService.sendText(chatId, msg);
+}
+
+export async function handleRecentTransactionsQuery(chatId: string) {
+  const { transactions, total } = LedgerRepository.getAllTransactions({
+    companyId: config.companyId,
+    limit: 8,
+    offset: 0
+  });
+
+  if (transactions.length === 0) {
+    await OpenWAService.sendText(chatId, `📋 *Recent Transactions:*\n\n_No transactions recorded yet._`);
+    return;
+  }
+
+  let msg = `📋 *Recent Transactions (${transactions.length} of ${total}):*\n\n`;
+  for (const t of transactions) {
+    const icon = t.type === 'INCOME' ? '🟢 +' : '🔴 -';
+    msg += `${icon}₦${t.amount.toLocaleString()} — ${t.description} (${t.transaction_date})\n`;
+  }
+  msg += `\n🔗 Manage all: ${config.adminBaseUrl}/dashboard`;
+  await OpenWAService.sendText(chatId, msg);
+}
+
+export async function sendMainMenu(chatId: string) {
+  const menuText =
+    `🤖 *02 Innovation Lab — Quick Menu*\n\n` +
+    `Tap an option in the poll below (or reply *1–6*):\n` +
+    `1️⃣ Financial Summary & Balance\n` +
+    `2️⃣ Who Owes Me (Debts)\n` +
+    `3️⃣ Total Expenses Breakdown\n` +
+    `4️⃣ Record Income / Expense\n` +
+    `5️⃣ Record Customer Debt\n` +
+    `6️⃣ Recent Transactions`;
+
+  await OpenWAService.sendText(chatId, menuText);
+
+  const pollOptions = [
+    '1. 💰 Financial Summary & Balance',
+    '2. 📋 Who Owes Me (Debts)',
+    '3. 📉 Total Expenses',
+    '4. ➕ Record Income / Expense',
+    '5. 🧾 Record Customer Debt',
+    '6. 📄 Recent Transactions'
+  ];
+
+  try {
+    const pollRes = await OpenWAService.sendPoll(chatId, '👇 Choose an action (no AI needed):', pollOptions);
+    const actionId = pollRes?.messageId || pollRes?.id || `menu-${Date.now()}`;
+    LedgerRepository.insertPollAction(actionId, chatId, 'MAIN_MENU', {});
+  } catch (err: any) {
+    console.warn('Main menu poll fallback:', err?.message || err);
+  }
+}
+
+export async function executeMenuOption(chatId: string, selectedOption: string) {
+  const opt = (selectedOption || '').trim();
+  if (opt === '1' || opt.includes('Financial Summary') || opt.includes('Balance')) {
+    await handleFinancialStatusQuery(chatId, 'ALL');
+    return;
+  }
+  if (opt === '2' || opt.includes('Who Owes Me') || opt.includes('Debts')) {
+    await handleDebtsQuery(chatId);
+    return;
+  }
+  if (opt === '3' || opt.includes('Total Expenses') || opt.includes('Expenses')) {
+    await handleExpensesQuery(chatId);
+    return;
+  }
+  if (opt === '4' || opt.includes('Record Income')) {
+    await OpenWAService.sendText(
+      chatId,
+      `➕ *Record Income or Expense:*\n\n` +
+      `Send a message like:\n` +
+      `• *Paid 5000 for generator fuel*\n` +
+      `• *Received 25000 from Umar for training*\n` +
+      `• Or send a *photo of a receipt* 📷`
+    );
+    return;
+  }
+  if (opt === '5' || opt.includes('Record Customer Debt')) {
+    await OpenWAService.sendText(
+      chatId,
+      `🧾 *Record Customer Debt:*\n\n` +
+      `Send a message like:\n` +
+      `• *John owes me 50000*\n` +
+      `• *Sarah owes us 120k due 2026-12-20*`
+    );
+    return;
+  }
+  if (opt === '6' || opt.includes('Recent Transactions')) {
+    await handleRecentTransactionsQuery(chatId);
+    return;
+  }
+  await sendMainMenu(chatId);
 }
 
 async function handleReceiptImageUpload(chatId: string, data: any) {

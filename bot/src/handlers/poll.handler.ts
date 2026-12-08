@@ -1,6 +1,6 @@
 import { LedgerRepository } from '../db/index.js';
 import { OpenWAService } from '../services/openwa.service.js';
-import { executeDebtAction, confirmAndPostReceipt, notifyUnauthorizedUser } from './message.handler.js';
+import { executeDebtAction, confirmAndPostReceipt, notifyUnauthorizedUser, executeMenuOption } from './message.handler.js';
 import { config } from '../config.js';
 
 export async function handlePollVote(data: any) {
@@ -29,6 +29,21 @@ export async function handlePollVote(data: any) {
     : LedgerRepository.getLatestPollActionByChat(chatId);
 
   const actionType = action?.action_type;
+
+  // 0. MAIN MENU QUICK ACTIONS (Zero-AI instant database responses)
+  if (
+    actionType === 'MAIN_MENU' ||
+    selectedOption.includes('Financial Summary') ||
+    selectedOption.includes('Who Owes Me') ||
+    selectedOption.includes('Total Expenses') ||
+    selectedOption.includes('Record Income') ||
+    selectedOption.includes('Record Customer Debt') ||
+    selectedOption.includes('Recent Transactions')
+  ) {
+    if (action?.poll_id) LedgerRepository.deletePollAction(action.poll_id);
+    await executeMenuOption(chatId, selectedOption);
+    return;
+  }
 
   // 1. DUPLICATE RECEIPT RESOLUTION POLL
   if (
