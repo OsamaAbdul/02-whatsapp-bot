@@ -116,5 +116,20 @@ export const OpenWAService = {
     } catch (err: any) {
       console.error('Error registering webhook in OpenWA:', err.response?.data || err.message);
     }
+  },
+
+  async ensureSessionAlive() {
+    if (!config.openwaSessionId) return;
+    try {
+      const res = await client.get(`/sessions/${config.openwaSessionId}`, { timeout: 8000 });
+      const status = String(res.data?.status || res.data?.state || '').toUpperCase();
+      if (['STOPPED', 'FAILED', 'DISCONNECTED'].includes(status)) {
+        console.warn(`⚠️ OpenWA session ${config.openwaSessionId} is ${status}. Auto-restarting...`);
+        await client.post(`/sessions/${config.openwaSessionId}/start`, {}, { timeout: 15000 });
+        console.log(`✅ OpenWA session ${config.openwaSessionId} start triggered.`);
+      }
+    } catch (err: any) {
+      console.warn('OpenWA session watchdog check note:', err.response?.data?.message || err.message);
+    }
   }
 };

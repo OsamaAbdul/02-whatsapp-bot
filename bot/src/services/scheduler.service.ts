@@ -256,5 +256,10 @@ export function initializeSchedulers() {
       console.error('Failed running liabilities digest:', err);
     }
   });
+
+  // 5. OpenWA Session Keep-Alive & Auto-Restart Watchdog (every 5 minutes)
+  cron.schedule('*/5 * * * *', async () => {
+    await OpenWAService.ensureSessionAlive();
+  });
 }
 
