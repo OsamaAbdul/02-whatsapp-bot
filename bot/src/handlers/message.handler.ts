@@ -4,7 +4,7 @@ import { parseReceiptImage } from '../services/ocr.service.js';
 import { generateFinancialSummaryPdf } from '../services/pdf.service.js';
 import { checkSameDayDuplicate, checkStrictDuplicate } from '../services/duplicate.service.js';
 import { OpenWAService } from '../services/openwa.service.js';
-import { LedgerRepository, TransactionRecord, DebtRecord, db, getDateRangeInfo } from '../db/index.js';
+import { LedgerRepository, TransactionRecord, DebtRecord, db, getDateRangeInfo, normalizePhoneNumber } from '../db/index.js';
 import { config } from '../config.js';
 
 export async function executeDebtAction(
@@ -348,11 +348,20 @@ export async function handleIncomingMessage(data: any) {
   // Context-aware Quick Action Shortcuts:
   const pendingAction = LedgerRepository.getLatestPollActionByChat(chatId);
 
-  // 0. Main Menu numbered selection (1-6) when MAIN_MENU is active
-  if (pendingAction?.action_type === 'MAIN_MENU' && /^[1-6]$/.test(text)) {
-    LedgerRepository.deletePollAction(pendingAction.poll_id);
-    await executeMenuOption(chatId, text);
-    return;
+  // 0. Main Menu numbered selection (1-6) when no receipt/debt confirmation is overriding 1-3
+  if (/^[1-6]$/.test(text)) {
+    const isReceiptOrDebtOverride =
+      pendingAction &&
+      ['OCR_CONFIRMATION', 'DUPLICATE_RECEIPT_CONFIRMATION', 'DUPLICATE_RESOLUTION', 'DEBT_ACTION'].includes(pendingAction.action_type) &&
+      /^[1-3]$/.test(text);
+
+    if (!isReceiptOrDebtOverride) {
+      if (pendingAction?.action_type === 'MAIN_MENU') {
+        LedgerRepository.deletePollAction(pendingAction.poll_id);
+      }
+      await executeMenuOption(chatId, text);
+      return;
+    }
   }
 
   // 1. Confirm Receipt & Post to Books ("confirm", "post", "save", "yes")
@@ -547,6 +556,82 @@ export async function handleIncomingMessage(data: any) {
         return;
       }
     }
+  }
+
+  // Customize Debt Reminder Date, Time & Customer Phone directly from WhatsApp
+  // e.g. "Remind John on 2026-12-15 at 14:30 phone 08012345678"
+  const remindCmdMatch = text.match(/^(?:remind|set\s+reminder\s+(?:for\s+)?|reschedule\s+(?:debt\s+(?:for\s+)?)?|update\s+(?:debt|reminder)\s+(?:for\s+)?)(.+)$/i);
+  if (remindCmdMatch && (/\d{4}-\d{2}-\d{2}/.test(text) || /\bphone\b/i.test(text) || /\b0[789]\d{9}\b|\+?\d{10,15}/.test(text))) {
+    const rest = remindCmdMatch[1];
+    const dateMatch = rest.match(/(\d{4}-\d{2}-\d{2})/);
+    const timeMatch = rest.match(/\b(\d{1,2}:\d{2})(?:\s*(am|pm))?\b/i);
+    const phoneMatch = rest.match(/(?:phone|tel|number|whatsapp)?[:\s]*(\+?\d[\d\s-]{8,16}\d)/i);
+
+    let extractedName = rest
+      .replace(/(?:phone|tel|number|whatsapp)[:\s]*\+?\d[\d\s-]{8,16}\d/gi, '')
+      .replace(/\b(?:on|at|due|by)\s+\d{4}-\d{2}-\d{2}/gi, '')
+      .replace(/\d{4}-\d{2}-\d{2}/g, '')
+      .replace(/\b(?:at\s+)?\d{1,2}:\d{2}(?:\s*(?:am|pm))?/gi, '')
+      .replace(/\+?\d{10,15}/g, '')
+      .replace(/^(?:for|to)\s+/i, '')
+      .trim();
+
+    const unpaidDebts = LedgerRepository.getUnpaidDebts(config.companyId);
+    const cleanSearch = extractedName.toLowerCase().replace(/^(?:mr\.?|mrs\.?|miss)\s+/i, '').trim();
+    const matchedDebt = unpaidDebts.find(d => {
+      const c = d.customer_name.toLowerCase().replace(/^(?:mr\.?|mrs\.?|miss)\s+/i, '').trim();
+      return cleanSearch && (c === cleanSearch || c.includes(cleanSearch) || cleanSearch.includes(c));
+    });
+
+    if (!matchedDebt) {
+      const list = unpaidDebts.length > 0
+        ? unpaidDebts.map((d, i) => `${i + 1}. *${d.customer_name}* — ₦${d.amount_due.toLocaleString()} (Due: ${d.due_date})`).join('\n')
+        : '_No active unpaid debts found._';
+      await OpenWAService.sendText(
+        chatId,
+        `⚠️ Could not find an unpaid debt matching "*${extractedName || 'unspecified'}*".\n\n` +
+        `📋 *Active Debtors:*\n${list}\n\n` +
+        `💡 *Example:* _Remind Osama on 2026-12-15 14:30 phone 08012345678_`
+      );
+      return;
+    }
+
+    const updates: Partial<DebtRecord> = {};
+    if (dateMatch) {
+      let timeStr = '09:00';
+      if (timeMatch) {
+        let [h, m] = timeMatch[1].split(':').map(Number);
+        const ampm = timeMatch[2]?.toLowerCase();
+        if (ampm === 'pm' && h < 12) h += 12;
+        if (ampm === 'am' && h === 12) h = 0;
+        timeStr = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      }
+      updates.due_date = `${dateMatch[1]} ${timeStr}`;
+      updates.last_reminded_at = null as any;
+    }
+    if (phoneMatch) {
+      updates.customer_phone = normalizePhoneNumber(phoneMatch[1]);
+    }
+
+    if (Object.keys(updates).length === 0) {
+      await OpenWAService.sendText(
+        chatId,
+        `⚠️ Please include a date (*YYYY-MM-DD*), time (*HH:mm*), or phone number.\n` +
+        `Example: *Remind ${matchedDebt.customer_name} on 2026-12-15 14:30 phone 08012345678*`
+      );
+      return;
+    }
+
+    const updated = LedgerRepository.updateDebt(matchedDebt.id, updates);
+    await OpenWAService.sendText(
+      chatId,
+      `⏰ *Debt Reminder Updated!* ✅\n\n` +
+      `• *Customer:* ${updated?.customer_name}\n` +
+      `• *Amount Due:* ₦${(updated?.amount_due || 0).toLocaleString()}\n` +
+      `• *Next Reminder:* ${updated?.due_date}\n` +
+      `• *Debtor Phone:* ${updated?.customer_phone ? `+${updated.customer_phone}` : 'Not set'}`
+    );
+    return;
   }
 
   // Quick Direct Delete Command via WhatsApp: e.g. "delete txn-1793493470316-706"
@@ -818,34 +903,24 @@ export async function handleRecentTransactionsQuery(chatId: string) {
 }
 
 export async function sendMainMenu(chatId: string) {
+  const botPhone = (config.defaultAdminPhone || '2348158243062').replace(/\D/g, '');
   const menuText =
     `🤖 *02 Innovation Lab — Quick Menu*\n\n` +
-    `Tap an option in the poll below (or reply *1–6*):\n` +
-    `1️⃣ Financial Summary & Balance\n` +
-    `2️⃣ Who Owes Me (Debts)\n` +
-    `3️⃣ Total Expenses Breakdown\n` +
-    `4️⃣ Record Income / Expense\n` +
-    `5️⃣ Record Customer Debt\n` +
-    `6️⃣ Recent Transactions`;
+    `Reply with a *number (1–6)* or tap any quick link below:\n\n` +
+    `1️⃣ *Financial Summary & Balance*\n` +
+    `   👉 https://wa.me/${botPhone}?text=balance\n` +
+    `2️⃣ *Who Owes Me (Debts)*\n` +
+    `   👉 https://wa.me/${botPhone}?text=who%20owes%20me\n` +
+    `3️⃣ *Total Expenses*\n` +
+    `   👉 https://wa.me/${botPhone}?text=expenses\n` +
+    `4️⃣ *Record Income / Expense*\n` +
+    `   👉 https://wa.me/${botPhone}?text=4\n` +
+    `5️⃣ *Record Customer Debt*\n` +
+    `   👉 https://wa.me/${botPhone}?text=5\n` +
+    `6️⃣ *Recent Transactions*\n` +
+    `   👉 https://wa.me/${botPhone}?text=6`;
 
   await OpenWAService.sendText(chatId, menuText);
-
-  const pollOptions = [
-    '1. 💰 Financial Summary & Balance',
-    '2. 📋 Who Owes Me (Debts)',
-    '3. 📉 Total Expenses',
-    '4. ➕ Record Income / Expense',
-    '5. 🧾 Record Customer Debt',
-    '6. 📄 Recent Transactions'
-  ];
-
-  try {
-    const pollRes = await OpenWAService.sendPoll(chatId, '👇 Choose an action (no AI needed):', pollOptions);
-    const actionId = pollRes?.messageId || pollRes?.id || `menu-${Date.now()}`;
-    LedgerRepository.insertPollAction(actionId, chatId, 'MAIN_MENU', {});
-  } catch (err: any) {
-    console.warn('Main menu poll fallback:', err?.message || err);
-  }
 }
 
 export async function executeMenuOption(chatId: string, selectedOption: string) {
@@ -876,10 +951,11 @@ export async function executeMenuOption(chatId: string, selectedOption: string) 
   if (opt === '5' || opt.includes('Record Customer Debt')) {
     await OpenWAService.sendText(
       chatId,
-      `🧾 *Record Customer Debt:*\n\n` +
-      `Send a message like:\n` +
-      `• *John owes me 50000*\n` +
-      `• *Sarah owes us 120k due 2026-12-20*`
+      `🧾 *Record or Customize Customer Debt:*\n\n` +
+      `*1. Log a new debt:*\n` +
+      `• *John owes me 50000 due 2026-12-20*\n\n` +
+      `*2. Set reminder date, time & debtor phone:*\n` +
+      `• *Remind John on 2026-12-20 14:30 phone 08012345678*`
     );
     return;
   }
@@ -1032,7 +1108,10 @@ async function handleDebtsQuery(chatId: string) {
   debts.forEach((debt, index) => {
     message += `${index + 1}. 👤 *${debt.customer_name}*\n`;
     message += `   💰 Amount Due: *₦${debt.amount_due.toLocaleString()}*\n`;
-    message += `   📅 Due Date: ${debt.due_date || 'Not specified'}\n`;
+    message += `   📅 Next Reminder / Due: ${debt.due_date || 'Not specified'}\n`;
+    if (debt.customer_phone) {
+      message += `   📞 Phone: +${debt.customer_phone}\n`;
+    }
     if (debt.notes) {
       message += `   📝 Note: ${debt.notes}\n`;
     }
@@ -1042,11 +1121,13 @@ async function handleDebtsQuery(chatId: string) {
   message += `📊 *Total Outstanding Balance:* ₦${totalOwed.toLocaleString()}\n\n`;
 
   const primaryDebt = debts[0];
-  message += `*Action for ${primaryDebt.customer_name} (₦${primaryDebt.amount_due.toLocaleString()} due):*\n`;
-  message += `1️⃣ *Mark Debt as Paid*\n`;
-  message += `2️⃣ *Send WhatsApp Reminder*\n`;
-  message += `3️⃣ *Snooze 3 Days*\n\n`;
-  message += `👇 Tap an action button below (or reply *1*, *2*, or *3*):`;
+  const botPhone = (config.defaultAdminPhone || '2348158243062').replace(/\D/g, '');
+  message += `*Quick Actions for ${primaryDebt.customer_name} (₦${primaryDebt.amount_due.toLocaleString()}):*\n`;
+  message += `1️⃣ Mark Paid 👉 https://wa.me/${botPhone}?text=${encodeURIComponent(`Clear debt for ${primaryDebt.customer_name}`)}\n`;
+  message += `2️⃣ Send Reminder 👉 https://wa.me/${botPhone}?text=2\n`;
+  message += `3️⃣ Snooze 3 Days 👉 https://wa.me/${botPhone}?text=3\n\n`;
+  message += `⏰ *Customize Date, Time & Phone:*\n`;
+  message += `_Remind ${primaryDebt.customer_name} on 2026-12-20 14:30 phone 08012345678_`;
 
   await OpenWAService.sendText(chatId, message);
 

@@ -30,6 +30,9 @@ try {
 try {
   db.exec(`ALTER TABLE transactions ADD COLUMN reference_number TEXT;`);
 } catch {}
+try {
+  db.exec(`ALTER TABLE debts_receivables ADD COLUMN customer_phone TEXT;`);
+} catch {}
 
 export interface TransactionRecord {
   id: string;
@@ -52,6 +55,7 @@ export interface DebtRecord {
   company_id: string;
   chat_id: string;
   customer_name: string;
+  customer_phone?: string | null;
   amount_due: number;
   due_date: string;
   status: 'UNPAID' | 'SETTLED' | 'POSTPONED';
@@ -259,14 +263,15 @@ export const LedgerRepository = {
     }
 
     const stmt = db.prepare(`
-      INSERT INTO debts_receivables (id, company_id, chat_id, customer_name, amount_due, due_date, status, notes)
-      VALUES (@id, @company_id, @chat_id, @customer_name, @amount_due, @due_date, @status, @notes)
+      INSERT INTO debts_receivables (id, company_id, chat_id, customer_name, customer_phone, amount_due, due_date, status, notes)
+      VALUES (@id, @company_id, @chat_id, @customer_name, @customer_phone, @amount_due, @due_date, @status, @notes)
     `);
     stmt.run({
       id: debt.id,
       company_id: debt.company_id,
       chat_id: debt.chat_id,
       customer_name: debt.customer_name,
+      customer_phone: debt.customer_phone || null,
       amount_due: debt.amount_due,
       due_date: debt.due_date,
       status: debt.status || 'UNPAID',
@@ -501,7 +506,7 @@ export const LedgerRepository = {
   },
 
   updateDebt(id: string, updates: Partial<DebtRecord>): DebtRecord | null {
-    const allowed = ['customer_name', 'amount_due', 'due_date', 'status', 'notes', 'last_reminded_at'];
+    const allowed = ['customer_name', 'customer_phone', 'amount_due', 'due_date', 'status', 'notes', 'last_reminded_at'];
     const fields: string[] = [];
     const values: any[] = [];
     for (const key of allowed) {

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS debts_receivables (
   company_id TEXT NOT NULL DEFAULT '02_LAB',
   chat_id TEXT NOT NULL,
   customer_name TEXT NOT NULL,
+  customer_phone TEXT,
   amount_due REAL NOT NULL,
   due_date TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'UNPAID' CHECK(status IN ('UNPAID', 'SETTLED', 'POSTPONED')),
