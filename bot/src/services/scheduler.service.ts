@@ -67,44 +67,33 @@ export async function sendInstantDebtReminder(debtId?: string): Promise<{ succes
     : (config.defaultAdminPhone.includes('@') ? config.defaultAdminPhone : `${config.defaultAdminPhone}@c.us`);
 
   const dueFormatted = formatReminderDueDate(debt.due_date);
-  const rawPhone = (debt.customer_phone || '').replace(/[^0-9]/g, '') ||
-    (debt.chat_id || '').replace(/@.*$/, '').replace(/[^0-9]/g, '') ||
-    config.defaultAdminPhone.replace(/[^0-9]/g, '');
-  const customerPhoneDisplay = debt.customer_phone
-    ? `+${rawPhone}`
-    : (rawPhone.length >= 8 ? `+${rawPhone.slice(0, 5)}...` : '+23480...');
+  const rawPhone = (debt.customer_phone || '').replace(/[^0-9]/g, '');
+  const customerPhoneDisplay = rawPhone ? `+${rawPhone}` : 'Not set';
 
   const dashboardManageLink = `${config.adminBaseUrl}/records/manage/${debt.id}`;
-  const botPhone = (config.defaultAdminPhone || '2348158243062').replace(/\D/g, '');
 
-  const text = `⏰ You have debt reminder to reach out to customer by *${dueFormatted}*.\n\n` +
-    `• *Customer:* ${debt.customer_name}\n` +
-    `• *Customer Phone:* ${customerPhoneDisplay}\n` +
-    `• *Balance Due:* ₦${debt.amount_due.toLocaleString()}\n\n` +
-    `👇 *Quick Actions:*\n` +
-    `• Mark Paid: https://wa.me/${botPhone}?text=${encodeURIComponent(`Clear debt for ${debt.customer_name}`)}\n` +
-    `• Reschedule: Reply *Remind ${debt.customer_name} on YYYY-MM-DD HH:mm phone 080...*\n` +
-    `• Dashboard: ${dashboardManageLink}`;
+  const text = `*DEBT REMINDER*\n` +
+    `_${dueFormatted}_\n` +
+    `──────────────\n` +
+    `Customer:    *${debt.customer_name}*\n` +
+    `Phone:       *${customerPhoneDisplay}*\n` +
+    `Balance Due: *₦${debt.amount_due.toLocaleString()}*\n` +
+    `──────────────\n` +
+    `Manage → ${dashboardManageLink}`;
 
-  const buttonOptions = [
-    { id: 'btn_paid', text: `✅ Mark Debt as Paid (₦${debt.amount_due.toLocaleString()})` },
-    { id: 'btn_snooze', text: '⏳ Snooze Reminder (3 Days)' },
-    { id: 'btn_call', text: `📞 Call Customer (${customerPhoneDisplay})` }
-  ];
-
-  // 1. Send the exact formatted reminder text message
+  // 1. Send minimal reminder card
   await OpenWAService.sendText(recipientChat, text);
 
-  // 2. Send the interactive single-choice action poll with the 3 options
+  // 2. Send interactive action buttons / poll
   let actionId = `debt-remind-${debt.id}-${Date.now()}`;
   try {
     const pollRes = await OpenWAService.sendPoll(
       recipientChat,
-      `Action for ${debt.customer_name} (₦${debt.amount_due.toLocaleString()} due):`,
+      `Action for ${debt.customer_name} (₦${debt.amount_due.toLocaleString()}):`,
       [
-        `✅ Mark Debt as Paid (₦${debt.amount_due.toLocaleString()})`,
-        '⏳ Snooze Reminder (3 Days)',
-        `📞 Call Customer (${customerPhoneDisplay})`
+        `1. Mark Debt as Paid`,
+        `2. Snooze 3 Days`,
+        `3. Call Customer (${customerPhoneDisplay})`
       ]
     );
     if (pollRes?.messageId || pollRes?.id) {

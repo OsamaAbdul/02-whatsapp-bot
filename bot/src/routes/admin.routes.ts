@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { LedgerRepository, TransactionRecord, DebtRecord, getDateRangeInfo } from '../db/index.js';
+import { LedgerRepository, TransactionRecord, DebtRecord, getDateRangeInfo, normalizePhoneNumber } from '../db/index.js';
 import { generateFinancialSummaryPdf } from '../services/pdf.service.js';
 import { sendInstantDebtReminder } from '../services/scheduler.service.js';
 import { config } from '../config.js';
@@ -210,10 +210,13 @@ adminRouter.get('/debts', (req: Request, res: Response) => {
 adminRouter.post('/debts', (req: Request, res: Response) => {
   try {
     const body = req.body || {};
-    const { customer_name, amount_due, due_date, notes } = body;
+    const { customer_name, customer_phone, phone, amount_due, due_date, notes } = body;
     if (!customer_name || !amount_due) {
       return res.status(400).json({ error: 'Customer name and amount are required' });
     }
+
+    const rawPhone = customer_phone || phone;
+    const normalizedPhone = rawPhone ? normalizePhoneNumber(String(rawPhone)) : null;
 
     const id = `debt-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`;
     const newDebt: DebtRecord = {
@@ -221,6 +224,7 @@ adminRouter.post('/debts', (req: Request, res: Response) => {
       company_id: config.companyId,
       chat_id: config.defaultAdminPhone.includes('@') ? config.defaultAdminPhone : `${config.defaultAdminPhone}@c.us`,
       customer_name: customer_name.trim(),
+      customer_phone: normalizedPhone,
       amount_due: parseFloat(amount_due),
       due_date: due_date ? due_date.trim() : new Date().toISOString().slice(0, 10),
       status: 'UNPAID',
@@ -252,6 +256,10 @@ adminRouter.put('/debts/:id', (req: Request, res: Response) => {
     const body = req.body || {};
     const updates: Partial<DebtRecord> = {};
     if (body.customer_name) updates.customer_name = body.customer_name.trim();
+    if (body.customer_phone !== undefined || body.phone !== undefined) {
+      const rawPhone = body.customer_phone ?? body.phone;
+      updates.customer_phone = rawPhone ? normalizePhoneNumber(String(rawPhone)) : null;
+    }
     if (body.amount_due) updates.amount_due = parseFloat(body.amount_due);
     if (body.due_date) {
       updates.due_date = body.due_date.trim();
