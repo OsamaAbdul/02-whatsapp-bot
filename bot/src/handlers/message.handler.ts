@@ -903,6 +903,29 @@ export async function handleRecentTransactionsQuery(chatId: string) {
 }
 
 export async function sendMainMenu(chatId: string) {
+  if (config.whatsappProvider === 'whapi') {
+    const pollOptions = [
+      '1. Financial Summary',
+      '2. Who Owes Me',
+      '3. Total Expenses',
+      '4. Log Income / Expense',
+      '5. Record Customer Debt',
+      '6. Recent Transactions'
+    ];
+    try {
+      const pollRes = await OpenWAService.sendPoll(
+        chatId,
+        '🤖 *02 Innovation Lab — Quick Menu*\nTap *Choose Option* below (or reply *1–6*):',
+        pollOptions
+      );
+      const actionId = pollRes?.messageId || `menu-${Date.now()}`;
+      LedgerRepository.insertPollAction(actionId, chatId, 'MAIN_MENU', {});
+      return;
+    } catch (err: any) {
+      console.warn('Whapi interactive menu fallback:', err?.message || err);
+    }
+  }
+
   const botPhone = (config.defaultAdminPhone || '2348158243062').replace(/\D/g, '');
   const menuText =
     `🤖 *02 Innovation Lab — Quick Menu*\n\n` +
@@ -970,6 +993,12 @@ async function handleReceiptImageUpload(chatId: string, data: any) {
   let base64 = '';
   if (data.media?.data) {
     base64 = data.media.data;
+  } else if (data.media?.url) {
+    try {
+      base64 = await OpenWAService.downloadMediaAsBase64(data.media.url);
+    } catch (err: any) {
+      console.warn('Failed downloading Whapi media URL:', err?.message || err);
+    }
   }
 
   if (!base64) {

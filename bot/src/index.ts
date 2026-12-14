@@ -9,7 +9,7 @@ import { config } from './config.js';
 import { handleIncomingMessage } from './handlers/message.handler.js';
 import { handlePollVote } from './handlers/poll.handler.js';
 import { initializeSchedulers } from './services/scheduler.service.js';
-import { OpenWAService, botSentMessages } from './services/openwa.service.js';
+import { OpenWAService, botSentMessages, tempMediaStore } from './services/openwa.service.js';
 import { adminRouter } from './routes/admin.routes.js';
 
 const app = express();
@@ -82,19 +82,198 @@ app.get('/records/manage/:id', serveIndex);
 app.get('/debt/:id/manage', serveIndex);
 app.get('/reminder/all/upcoming', serveIndex);
 
+// Temporary media hosting for WasenderAPI documentUrl / imageUrl
+app.get('/api/temp-media/:token/:filename', (req: Request, res: Response) => {
+  const entry = tempMediaStore.get(String(req.params.token));
+  if (!entry || entry.expiresAt < Date.now()) {
+    tempMediaStore.delete(String(req.params.token));
+    return res.status(404).json({ error: 'Media link expired or not found' });
+  }
+  res.setHeader('Content-Type', entry.mimetype);
+  res.setHeader('Content-Disposition', `inline; filename="${entry.filename}"`);
+  res.send(entry.buffer);
+});
+
 // Health Check
 app.get('/health', (req: Request, res: Response) => {
   res.json({
     status: 'ok',
+    provider: config.whatsappProvider,
     service: '02 Innovation Lab Accounting Bot',
-    openwaGateway: config.openwaApiUrl,
+    openwaGateway: config.whatsappProvider === 'wasender'
+      ? config.wasenderApiUrl
+      : config.whatsappProvider === 'whapi'
+        ? config.whapiApiUrl
+        : config.openwaApiUrl,
     sessionId: config.openwaSessionId,
     timestamp: new Date().toISOString()
   });
 });
 
-// OpenWA Webhook Ingress Endpoint
+// Unified Webhook Ingress Endpoint (supports WasenderAPI, Whapi.Cloud, and OpenWA)
 app.post('/api/webhook', async (req: Request, res: Response) => {
+  // 0. Handle WasenderAPI Webhook Format
+  const wasenderEvent = typeof req.body?.event === 'string' ? req.body.event : '';
+  if (wasenderEvent && (wasenderEvent.startsWith('messages.') || wasenderEvent === 'poll.results' || Array.isArray(req.body?.data?.messages))) {
+    if (config.wasenderWebhookSecret) {
+      const sig = (req.headers['x-webhook-signature'] as string) || '';
+      if (!sig || sig !== config.wasenderWebhookSecret) {
+        console.warn('⚠️ Rejected WasenderAPI webhook: Invalid or missing X-Webhook-Signature');
+        return res.status(401).json({ error: 'Invalid WasenderAPI webhook signature' });
+      }
+    }
+
+    res.status(200).json({ status: 'received' });
+
+    if (wasenderEvent === 'poll.results') {
+      const pollData = req.body.data || {};
+      const selected = Array.isArray(pollData.selectedOptions) ? pollData.selectedOptions[0] : (pollData.selectedOption || '');
+      const voter = pollData.voter || pollData.from || pollData.chatId;
+      if (voter && selected) {
+        await handlePollVote({
+          chatId: pollData.chatId || voter,
+          voterId: voter,
+          from: voter,
+          pollMessageId: pollData.pollMessageId || pollData.messageId,
+          selectedOption: selected
+        });
+      }
+      return;
+    }
+
+    if (wasenderEvent === 'messages.upsert' || wasenderEvent === 'messages.received') {
+      const messages = Array.isArray(req.body.data?.messages)
+        ? req.body.data.messages
+        : (req.body.data?.key ? [req.body.data] : []);
+
+      for (const msg of messages) {
+        try {
+          if (msg.key?.fromMe) continue;
+          const chatId = msg.key?.remoteJid || msg.key?.senderPn || msg.key?.cleanedSenderPn;
+          const from = msg.key?.cleanedSenderPn || msg.key?.senderPn || msg.key?.remoteJid;
+          if (!chatId || !from) continue;
+
+          const bodyText = (
+            msg.messageBody ||
+            msg.message?.conversation ||
+            msg.message?.extendedTextMessage?.text ||
+            msg.message?.imageMessage?.caption ||
+            ''
+          ).trim();
+
+          if (bodyText && botSentMessages.has(bodyText)) {
+            botSentMessages.delete(bodyText);
+            continue;
+          }
+
+          if (msg.message?.imageMessage) {
+            console.log(`📷 WasenderAPI [image] from ${from}`);
+            await handleIncomingMessage({
+              chatId,
+              from,
+              fromMe: false,
+              type: 'image',
+              hasMedia: true,
+              body: bodyText,
+              media: {
+                url: msg.message.imageMessage.url,
+                mimetype: msg.message.imageMessage.mimetype || 'image/jpeg'
+              }
+            });
+            continue;
+          }
+
+          console.log(`📩 WasenderAPI [${wasenderEvent}] "${bodyText.slice(0, 50)}..." from ${from}`);
+          await handleIncomingMessage({
+            chatId,
+            from,
+            fromMe: false,
+            type: 'text',
+            body: bodyText
+          });
+        } catch (err) {
+          console.error('Error processing WasenderAPI message:', err);
+        }
+      }
+    }
+    return;
+  }
+
+  // Handle Whapi.Cloud Webhook Format
+  if (Array.isArray(req.body?.messages)) {
+    if (config.whapiWebhookSecret) {
+      const providedSecret = (req.headers['x-whapi-secret'] as string) || (req.query.secret as string) || '';
+      if (providedSecret !== config.whapiWebhookSecret) {
+        console.warn('⚠️ Rejected Whapi webhook: Invalid or missing secret');
+        return res.status(401).json({ error: 'Invalid Whapi webhook secret' });
+      }
+    }
+
+    res.status(200).json({ status: 'received' });
+
+    for (const msg of req.body.messages) {
+      try {
+        if (msg.from_me) continue;
+        const chatId = msg.chat_id || msg.from;
+        const from = msg.from || msg.chat_id;
+        if (!chatId) continue;
+
+        const bodyText = (msg.text?.body || msg.caption || msg.body || '').trim();
+        if (bodyText && botSentMessages.has(bodyText)) {
+          botSentMessages.delete(bodyText);
+          continue;
+        }
+
+        if (msg.type === 'interactive' || msg.type === 'reply') {
+          const btn = msg.interactive?.button_reply || msg.reply?.buttons_reply;
+          const lst = msg.interactive?.list_reply || msg.reply?.list_reply;
+          const selectedTitle = btn?.title || lst?.title || '';
+          const selectedId = btn?.id || lst?.id || '';
+          console.log(`🗳️ Whapi [interactive]: "${selectedTitle}" (${selectedId}) from ${from}`);
+          await handlePollVote({
+            chatId,
+            voterId: from,
+            from,
+            pollMessageId: msg.context?.id,
+            selectedOption: selectedTitle || selectedId,
+            selectedButtonId: selectedId
+          });
+          continue;
+        }
+
+        if (msg.type === 'image') {
+          console.log(`📷 Whapi [image] from ${from}`);
+          await handleIncomingMessage({
+            chatId,
+            from,
+            fromMe: false,
+            type: 'image',
+            hasMedia: true,
+            body: bodyText,
+            media: {
+              url: msg.image?.link,
+              mimetype: msg.image?.mime_type || 'image/jpeg',
+              data: msg.image?.preview
+            }
+          });
+          continue;
+        }
+
+        console.log(`📩 Whapi [${msg.type || 'text'}] "${bodyText.slice(0, 50)}..." from ${from}`);
+        await handleIncomingMessage({
+          chatId,
+          from,
+          fromMe: false,
+          type: msg.type || 'text',
+          body: bodyText
+        });
+      } catch (err) {
+        console.error('Error processing Whapi message:', err);
+      }
+    }
+    return;
+  }
+
   const signature = req.headers['x-openwa-signature'] as string;
   const rawBody = (req as any).rawBody || Buffer.from(JSON.stringify(req.body));
 

@@ -5,6 +5,17 @@ dotenv.config();
 
 export const config = {
   port: parseInt(process.env.PORT || '3000', 10),
+  whatsappProvider: (
+    process.env.WHATSAPP_PROVIDER ||
+    (process.env.WASENDER_API_KEY ? 'wasender' : process.env.WHAPI_TOKEN ? 'whapi' : 'openwa')
+  ).toLowerCase() as 'openwa' | 'whapi' | 'wasender',
+  wasenderApiKey: process.env.WASENDER_API_KEY || '',
+  wasenderApiUrl: (process.env.WASENDER_API_URL || 'https://www.wasenderapi.com/api').replace(/\/+$/, ''),
+  wasenderWebhookSecret: process.env.WASENDER_WEBHOOK_SECRET || '',
+  botPublicDomain: (process.env.BOT_PUBLIC_DOMAIN || process.env.RAILWAY_PUBLIC_DOMAIN || '').replace(/^https?:\/\//, '').replace(/\/+$/, ''),
+  whapiToken: process.env.WHAPI_TOKEN || '',
+  whapiApiUrl: (process.env.WHAPI_API_URL || 'https://gate.whapi.cloud').replace(/\/+$/, ''),
+  whapiWebhookSecret: process.env.WHAPI_WEBHOOK_SECRET || '',
   openaiApiKey: process.env.OPENAI_API_KEY || '',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   openwaApiUrl: process.env.OPENWA_API_URL || 'http://localhost:2785/api',
