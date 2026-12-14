@@ -62,11 +62,10 @@ export async function executeDebtAction(
 
     await OpenWAService.sendText(
       chatId,
-      `🎉 *Debt Cleared & Recorded!* ✅\n\n` +
-      `• Customer: *${debt.customer_name}*\n` +
-      `• Amount Paid: *₦${debt.amount_due.toLocaleString()}*\n` +
-      `• Status: *PAID & SETTLED*\n\n` +
-      `The inflow has been credited to your active ledger cash flow! 📈`
+      `*Debt Settled*\n` +
+      `• Customer: ${debt.customer_name}\n` +
+      `• Amount: ₦${debt.amount_due.toLocaleString()}\n` +
+      `• Status: Paid`
     );
     return;
   }
@@ -76,9 +75,8 @@ export async function executeDebtAction(
     const amount = debt ? ` (₦${debt.amount_due.toLocaleString()})` : '';
     await OpenWAService.sendText(
       chatId,
-      `⏰ *Reminder Scheduled!* 🔔\n\n` +
-      `Automated follow-up reminder logged for *${name}*${amount}.\n` +
-      `I will alert you again tomorrow at 11:30 AM before your 12:00 PM follow-up! 👍`
+      `*Reminder Scheduled*\n` +
+      `Follow-up logged for ${name}${amount}.`
     );
     return;
   }
@@ -99,25 +97,26 @@ export async function executeDebtAction(
     const name = debt?.customer_name || 'Customer';
     await OpenWAService.sendText(
       chatId,
-      `⏳ *Reminder Postponed!* 🗓️\n\n` +
-      `Due date for *${name}* has been snoozed by 3 days (New Due Date: *${newDateStr}*).\n` +
-      `You will not be notified until then. ⏰`
+      `*Reminder Snoozed*\n` +
+      `${name} rescheduled to *${newDateStr}*.`
     );
     return;
   }
 
   if (actionKey === 'CALL') {
-    const rawPhone = (debt?.chat_id || '').replace(/@.*$/, '').replace(/[^0-9]/g, '') || config.defaultAdminPhone.replace(/[^0-9]/g, '');
-    const phoneDisplay = rawPhone ? `+${rawPhone}` : '+23480...';
-    const waLink = rawPhone ? `https://wa.me/${rawPhone}` : 'https://wa.me/';
+    const rawPhone = (debt?.customer_phone || '').replace(/[^0-9]/g, '') ||
+      (debt?.chat_id || '').replace(/@.*$/, '').replace(/[^0-9]/g, '') ||
+      config.defaultAdminPhone.replace(/[^0-9]/g, '');
+    const phoneDisplay = rawPhone ? `+${rawPhone}` : 'Not set';
+    const waLink = rawPhone ? `https://wa.me/${rawPhone}` : '';
 
     await OpenWAService.sendText(
       chatId,
-      `📞 *Customer Direct Contact Info:*\n\n` +
-      `• *Customer:* ${debt?.customer_name || customerName || 'Customer'}\n` +
-      `• *Phone Number:* ${phoneDisplay}\n` +
-      `• *Balance Due:* ₦${(debt?.amount_due || 0).toLocaleString()}\n\n` +
-      `📲 Click to open WhatsApp chat / call: ${waLink}`
+      `*Customer Contact*\n` +
+      `• Name: ${debt?.customer_name || customerName || 'Customer'}\n` +
+      `• Phone: ${phoneDisplay}\n` +
+      `• Balance: ₦${(debt?.amount_due || 0).toLocaleString()}` +
+      (waLink ? `\n• Chat: ${waLink}` : '')
     );
     return;
   }
@@ -745,37 +744,35 @@ async function handleTransactionCommit(chatId: string, rawText: string, aiResult
     committedDebts.push(debtRecord);
   }
 
-  // Build Formatted Response
-  let reply = `Noted. This has been recorded. ✅\n\n`;
+  // Build Formatted Response (minimal & structured)
+  let reply = `*Recorded*\n`;
 
   for (const t of committedTxns) {
-    const icon = t.type === 'INCOME' ? '• *Income:*' : '• *Expense:*';
-    reply += `${icon} ₦${t.amount.toLocaleString()} (${t.description} - ${t.transaction_date})\n`;
+    const label = t.type === 'INCOME' ? 'Income' : 'Expense';
+    reply += `• ${label}: ₦${t.amount.toLocaleString()} — ${t.description} (${t.transaction_date})\n`;
   }
 
   for (const d of committedDebts) {
-    reply += `• *Balance Due:* ₦${d.amount_due.toLocaleString()} (${d.customer_name} - Scheduled for ${d.due_date} ⏰)\n`;
+    reply += `• Receivable: ₦${d.amount_due.toLocaleString()} — ${d.customer_name} (Due ${d.due_date})\n`;
   }
 
-  // Real-time net operating balance reflection
   const summary = LedgerRepository.getCompanyLedgerSummary(config.companyId);
   const sign = summary.netCashFlow >= 0 ? '+' : '-';
   const netFormatted = `${sign}₦${Math.abs(summary.netCashFlow).toLocaleString()}`;
-  reply += `\n📊 *Net Operating Balance:* ${netFormatted}\n`;
-  reply += `_(Gross Inflow: ₦${summary.income.toLocaleString()} | Total Outflow: ₦${summary.expenses.toLocaleString()})_\n`;
+  reply += `• Net Balance: ${netFormatted}\n`;
 
   const txnLink = committedTxns.length > 0 ? committedTxns[0].id : 'today';
-  reply += `\nManage records here: ${config.adminBaseUrl}/records/manage/${txnLink}`;
+  reply += `\nManage: ${config.adminBaseUrl}/records/manage/${txnLink}`;
 
   await OpenWAService.sendText(chatId, reply);
 
-  // If a duplicate was detected, fire the Duplicate Guard Poll (Scenario 3)
+  // If a duplicate was detected, send interactive action buttons/poll
   if (potentialDuplicateFound) {
     const amountStr = potentialDuplicateFound.amount.toLocaleString();
-    const promptText = `⚠️ Duplicate Guard: ₦${amountStr} logged twice today. Choose action:`;
+    const promptText = `Duplicate detected (₦${amountStr} logged twice today). Choose an action:`;
     const options = [
-      '✅ 1. Keep Both (Separate Expenses)',
-      '🗑️ 2. Delete Duplicate Entry'
+      '1. Keep Both',
+      '2. Delete Duplicate'
     ];
 
     try {
@@ -799,26 +796,23 @@ async function handleFinancialStatusQuery(chatId: string, range: 'ALL' | 'TODAY'
   const sign = summary.netCashFlow >= 0 ? '+' : '-';
   const netStr = `${sign}₦${Math.abs(summary.netCashFlow).toLocaleString()}`;
 
-  let cardText = `📊 *02 Innovation Lab - Financial Statement:*\n` +
-    `🗓️ *Fiscal Period:* ${rangeInfo.label}\n\n` +
-    `💰 *Income Inflows:* ₦${summary.income.toLocaleString()}\n` +
-    `💸 *Operating Expenses:* ₦${summary.expenses.toLocaleString()}\n` +
-    `📉 *Outstanding Receivables:* ₦${summary.debts.toLocaleString()}\n` +
-    `📈 *Net Operating Cash Flow:* ${netStr}\n`;
+  let cardText = `*Financial Summary* — ${rangeInfo.label}\n\n` +
+    `• Inflow: ₦${summary.income.toLocaleString()}\n` +
+    `• Expenses: ₦${summary.expenses.toLocaleString()}\n` +
+    `• Receivables: ₦${summary.debts.toLocaleString()}\n` +
+    `• Net Cash Flow: *${netStr}*\n`;
 
   if (summary.recentTxns && summary.recentTxns.length > 0) {
-    cardText += `\n*Transactions in Period (${summary.recentTxns.length}):*\n`;
+    cardText += `\n*Recent*\n`;
     for (const t of summary.recentTxns.slice(0, 5)) {
-      const icon = t.type === 'INCOME' ? '🟢 +' : '🔴 -';
-      cardText += `${icon}₦${t.amount.toLocaleString()} - ${t.description} (${t.transaction_date})\n`;
+      const prefix = t.type === 'INCOME' ? '+' : '-';
+      cardText += `• ${prefix}₦${t.amount.toLocaleString()} — ${t.description} (${t.transaction_date})\n`;
     }
   } else {
-    cardText += `\n_No transactions recorded for this specific period._\n`;
+    cardText += `\n_No transactions for this period._\n`;
   }
 
-  cardText += `\n*Ledger Status:* Active & Reconciled with SQLite DB ✅\n\n` +
-    `📄 *Official PDF statement attached below.*\n` +
-    `💡 *Filter by Timeframe:* Reply with *Today*, *This Week*, *This Month*, or *All Time*.`;
+  cardText += `\nPDF statement attached. Reply *Today*, *This Week*, *This Month*, or *All Time*.`;
 
   await OpenWAService.sendText(chatId, cardText);
 
@@ -862,22 +856,22 @@ export async function handleExpensesQuery(chatId: string) {
     offset: 0
   });
 
-  let msg = `📉 *Total Expenses:* ₦${summary.expenses.toLocaleString()}\n`;
+  let msg = `*Total Expenses:* ₦${summary.expenses.toLocaleString()}\n`;
   if (summary.categories?.length > 0) {
-    msg += `\n*Top Expense Categories:*\n`;
+    msg += `\n*Top Categories*\n`;
     for (const c of summary.categories.slice(0, 5)) {
       msg += `• ${c.category}: ₦${c.total.toLocaleString()}\n`;
     }
   }
   if (transactions.length > 0) {
-    msg += `\n*Recent Expenses:*\n`;
+    msg += `\n*Recent*\n`;
     for (const t of transactions.slice(0, 5)) {
-      msg += `🔴 ₦${t.amount.toLocaleString()} — ${t.description} (${t.transaction_date})\n`;
+      msg += `• -₦${t.amount.toLocaleString()} — ${t.description} (${t.transaction_date})\n`;
     }
   } else {
-    msg += `\n_No expenses recorded yet._`;
+    msg += `\n_No expenses recorded yet._\n`;
   }
-  msg += `\n🔗 View all: ${config.adminBaseUrl}/dashboard`;
+  msg += `\nDashboard: ${config.adminBaseUrl}/dashboard`;
   await OpenWAService.sendText(chatId, msg);
 }
 
@@ -889,59 +883,51 @@ export async function handleRecentTransactionsQuery(chatId: string) {
   });
 
   if (transactions.length === 0) {
-    await OpenWAService.sendText(chatId, `📋 *Recent Transactions:*\n\n_No transactions recorded yet._`);
+    await OpenWAService.sendText(chatId, `*Recent Transactions*\n\n_No transactions recorded yet._`);
     return;
   }
 
-  let msg = `📋 *Recent Transactions (${transactions.length} of ${total}):*\n\n`;
+  let msg = `*Recent Transactions* (${transactions.length} of ${total})\n\n`;
   for (const t of transactions) {
-    const icon = t.type === 'INCOME' ? '🟢 +' : '🔴 -';
-    msg += `${icon}₦${t.amount.toLocaleString()} — ${t.description} (${t.transaction_date})\n`;
+    const prefix = t.type === 'INCOME' ? '+' : '-';
+    msg += `• ${prefix}₦${t.amount.toLocaleString()} — ${t.description} (${t.transaction_date})\n`;
   }
-  msg += `\n🔗 Manage all: ${config.adminBaseUrl}/dashboard`;
+  msg += `\nDashboard: ${config.adminBaseUrl}/dashboard`;
   await OpenWAService.sendText(chatId, msg);
 }
 
 export async function sendMainMenu(chatId: string) {
-  if (config.whatsappProvider === 'whapi') {
-    const pollOptions = [
-      '1. Financial Summary',
-      '2. Who Owes Me',
-      '3. Total Expenses',
-      '4. Log Income / Expense',
-      '5. Record Customer Debt',
-      '6. Recent Transactions'
-    ];
-    try {
-      const pollRes = await OpenWAService.sendPoll(
-        chatId,
-        '🤖 *02 Innovation Lab — Quick Menu*\nTap *Choose Option* below (or reply *1–6*):',
-        pollOptions
-      );
-      const actionId = pollRes?.messageId || `menu-${Date.now()}`;
-      LedgerRepository.insertPollAction(actionId, chatId, 'MAIN_MENU', {});
-      return;
-    } catch (err: any) {
-      console.warn('Whapi interactive menu fallback:', err?.message || err);
-    }
+  const pollOptions = [
+    '1. Financial Summary',
+    '2. Who Owes Me',
+    '3. Total Expenses',
+    '4. Log Transaction',
+    '5. Record Debt',
+    '6. Recent Entries'
+  ];
+
+  try {
+    const pollRes = await OpenWAService.sendPoll(
+      chatId,
+      `*O2 LedgerBot*\nSelect an action below or reply *1–6*:`,
+      pollOptions
+    );
+    const actionId = pollRes?.messageId || `menu-${Date.now()}`;
+    LedgerRepository.insertPollAction(actionId, chatId, 'MAIN_MENU', {});
+    return;
+  } catch (err: any) {
+    console.warn('Interactive menu fallback:', err?.message || err);
   }
 
-  const botPhone = (config.defaultAdminPhone || '2348158243062').replace(/\D/g, '');
   const menuText =
-    `🤖 *02 Innovation Lab — Quick Menu*\n\n` +
-    `Reply with a *number (1–6)* or tap any quick link below:\n\n` +
-    `1️⃣ *Financial Summary & Balance*\n` +
-    `   👉 https://wa.me/${botPhone}?text=balance\n` +
-    `2️⃣ *Who Owes Me (Debts)*\n` +
-    `   👉 https://wa.me/${botPhone}?text=who%20owes%20me\n` +
-    `3️⃣ *Total Expenses*\n` +
-    `   👉 https://wa.me/${botPhone}?text=expenses\n` +
-    `4️⃣ *Record Income / Expense*\n` +
-    `   👉 https://wa.me/${botPhone}?text=4\n` +
-    `5️⃣ *Record Customer Debt*\n` +
-    `   👉 https://wa.me/${botPhone}?text=5\n` +
-    `6️⃣ *Recent Transactions*\n` +
-    `   👉 https://wa.me/${botPhone}?text=6`;
+    `*O2 LedgerBot — Menu*\n\n` +
+    `Reply with a number:\n` +
+    `1. Financial Summary\n` +
+    `2. Who Owes Me\n` +
+    `3. Total Expenses\n` +
+    `4. Log Transaction\n` +
+    `5. Record Debt\n` +
+    `6. Recent Entries`;
 
   await OpenWAService.sendText(chatId, menuText);
 }
@@ -960,29 +946,26 @@ export async function executeMenuOption(chatId: string, selectedOption: string) 
     await handleExpensesQuery(chatId);
     return;
   }
-  if (opt === '4' || opt.includes('Record Income')) {
+  if (opt === '4' || opt.includes('Log Transaction') || opt.includes('Record Income')) {
     await OpenWAService.sendText(
       chatId,
-      `➕ *Record Income or Expense:*\n\n` +
-      `Send a message like:\n` +
-      `• *Paid 5000 for generator fuel*\n` +
-      `• *Received 25000 from Umar for training*\n` +
-      `• Or send a *photo of a receipt* 📷`
+      `*Log Income or Expense*\n\n` +
+      `Send a message or receipt photo:\n` +
+      `• _Paid 5000 for fuel_\n` +
+      `• _Received 25000 from Umar for training_`
     );
     return;
   }
-  if (opt === '5' || opt.includes('Record Customer Debt')) {
+  if (opt === '5' || opt.includes('Record Debt') || opt.includes('Record Customer Debt')) {
     await OpenWAService.sendText(
       chatId,
-      `🧾 *Record or Customize Customer Debt:*\n\n` +
-      `*1. Log a new debt:*\n` +
-      `• *John owes me 50000 due 2026-12-20*\n\n` +
-      `*2. Set reminder date, time & debtor phone:*\n` +
-      `• *Remind John on 2026-12-20 14:30 phone 08012345678*`
+      `*Record or Schedule Debt*\n\n` +
+      `• New debt: _John owes me 50000 due 2026-12-20_\n` +
+      `• Reschedule: _Remind John on 2026-12-20 14:30 phone 08012345678_`
     );
     return;
   }
-  if (opt === '6' || opt.includes('Recent Transactions')) {
+  if (opt === '6' || opt.includes('Recent Entries') || opt.includes('Recent Transactions')) {
     await handleRecentTransactionsQuery(chatId);
     return;
   }
@@ -1133,44 +1116,29 @@ async function handleDebtsQuery(chatId: string) {
 
   const totalOwed = debts.reduce((sum, d) => sum + d.amount_due, 0);
 
-  let message = `📋 *Outstanding Debtors & Receivables:*\n\n`;
+  let message = `*Outstanding Receivables*\n\n`;
   debts.forEach((debt, index) => {
-    message += `${index + 1}. 👤 *${debt.customer_name}*\n`;
-    message += `   💰 Amount Due: *₦${debt.amount_due.toLocaleString()}*\n`;
-    message += `   📅 Next Reminder / Due: ${debt.due_date || 'Not specified'}\n`;
-    if (debt.customer_phone) {
-      message += `   📞 Phone: +${debt.customer_phone}\n`;
-    }
-    if (debt.notes) {
-      message += `   📝 Note: ${debt.notes}\n`;
-    }
-    message += `\n`;
+    const phonePart = debt.customer_phone ? ` | +${debt.customer_phone}` : '';
+    message += `${index + 1}. *${debt.customer_name}* — ₦${debt.amount_due.toLocaleString()}\n`;
+    message += `   Due: ${debt.due_date || 'Not set'}${phonePart}\n`;
   });
 
-  message += `📊 *Total Outstanding Balance:* ₦${totalOwed.toLocaleString()}\n\n`;
-
-  const primaryDebt = debts[0];
-  const botPhone = (config.defaultAdminPhone || '2348158243062').replace(/\D/g, '');
-  message += `*Quick Actions for ${primaryDebt.customer_name} (₦${primaryDebt.amount_due.toLocaleString()}):*\n`;
-  message += `1️⃣ Mark Paid 👉 https://wa.me/${botPhone}?text=${encodeURIComponent(`Clear debt for ${primaryDebt.customer_name}`)}\n`;
-  message += `2️⃣ Send Reminder 👉 https://wa.me/${botPhone}?text=2\n`;
-  message += `3️⃣ Snooze 3 Days 👉 https://wa.me/${botPhone}?text=3\n\n`;
-  message += `⏰ *Customize Date, Time & Phone:*\n`;
-  message += `_Remind ${primaryDebt.customer_name} on 2026-12-20 14:30 phone 08012345678_`;
+  message += `\n*Total Due:* ₦${totalOwed.toLocaleString()}\n`;
+  message += `Reschedule: _Remind [Name] on YYYY-MM-DD HH:mm phone 080..._`;
 
   await OpenWAService.sendText(chatId, message);
 
-  // Send interactive native WhatsApp Poll (renders as tap buttons on mobile)
+  const primaryDebt = debts[0];
   const options = [
-    '✅ 1. Mark Debt as Paid',
-    '⏰ 2. Send WhatsApp Reminder',
-    '⏳ 3. Snooze 3 Days'
+    '1. Mark Debt as Paid',
+    '2. Send Reminder',
+    '3. Snooze 3 Days'
   ];
 
   try {
     const pollRes = await OpenWAService.sendPoll(
       chatId,
-      `Action for ${primaryDebt.customer_name} (₦${primaryDebt.amount_due.toLocaleString()} due):`,
+      `Action for ${primaryDebt.customer_name} (₦${primaryDebt.amount_due.toLocaleString()}):`,
       options
     );
     const actionId = pollRes?.messageId || pollRes?.id || `debt-${Date.now()}`;

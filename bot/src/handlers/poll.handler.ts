@@ -36,8 +36,11 @@ export async function handlePollVote(data: any) {
     selectedOption.includes('Financial Summary') ||
     selectedOption.includes('Who Owes Me') ||
     selectedOption.includes('Total Expenses') ||
+    selectedOption.includes('Log Transaction') ||
     selectedOption.includes('Record Income') ||
+    selectedOption.includes('Record Debt') ||
     selectedOption.includes('Record Customer Debt') ||
+    selectedOption.includes('Recent Entries') ||
     selectedOption.includes('Recent Transactions')
   ) {
     if (action?.poll_id) LedgerRepository.deletePollAction(action.poll_id);
