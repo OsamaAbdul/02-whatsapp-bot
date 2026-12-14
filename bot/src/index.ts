@@ -112,9 +112,12 @@ app.get('/health', (req: Request, res: Response) => {
 
 // Unified Webhook Ingress Endpoint (supports WasenderAPI, Whapi.Cloud, and OpenWA)
 app.post('/api/webhook', async (req: Request, res: Response) => {
-  // 0. Handle WasenderAPI Webhook Format
+  // 0. Handle WasenderAPI Webhook Format (always route here when provider is 'wasender')
   const wasenderEvent = typeof req.body?.event === 'string' ? req.body.event : '';
-  if (wasenderEvent && (wasenderEvent.startsWith('messages.') || wasenderEvent === 'poll.results' || Array.isArray(req.body?.data?.messages))) {
+  if (
+    config.whatsappProvider === 'wasender' ||
+    (wasenderEvent && (wasenderEvent.startsWith('messages') || wasenderEvent === 'poll.results' || Array.isArray(req.body?.data?.messages)))
+  ) {
     if (config.wasenderWebhookSecret) {
       const sig = (req.headers['x-webhook-signature'] as string) || '';
       if (!sig || sig !== config.wasenderWebhookSecret) {
@@ -123,7 +126,7 @@ app.post('/api/webhook', async (req: Request, res: Response) => {
       }
     }
 
-    res.status(200).json({ status: 'received' });
+    res.status(200).json({ status: 'received', event: wasenderEvent || 'wasender' });
 
     if (wasenderEvent === 'poll.results') {
       const pollData = req.body.data || {};
@@ -141,7 +144,7 @@ app.post('/api/webhook', async (req: Request, res: Response) => {
       return;
     }
 
-    if (wasenderEvent === 'messages.upsert' || wasenderEvent === 'messages.received') {
+    if (wasenderEvent.startsWith('messages') || Array.isArray(req.body?.data?.messages) || req.body?.data?.key) {
       const messages = Array.isArray(req.body.data?.messages)
         ? req.body.data.messages
         : (req.body.data?.key ? [req.body.data] : []);
