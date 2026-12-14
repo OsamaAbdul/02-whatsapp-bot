@@ -304,8 +304,8 @@ adminRouter.post('/reminders/trigger', async (req: Request, res: Response) => {
   }
 });
 
-// 9. CSV Export with Timeframe Filtering
-adminRouter.get('/export/csv', (req: Request, res: Response) => {
+// 9. CSV Export with Timeframe Filtering (mounted on both /export/csv and /export)
+const handleCsvExport = (req: Request, res: Response) => {
   try {
     const range = (req.query.range as string) || 'ALL';
     const rangeInfo = getDateRangeInfo(range);
@@ -340,7 +340,9 @@ adminRouter.get('/export/csv', (req: Request, res: Response) => {
     console.error('Error generating CSV export:', err);
     res.status(500).json({ error: 'Failed to generate export', details: err.message });
   }
-});
+};
+adminRouter.get('/export/csv', handleCsvExport);
+adminRouter.get('/export', handleCsvExport);
 
 // 10. Official PDF Statement Export with Timeframe Filtering
 adminRouter.get('/export/pdf', async (req: Request, res: Response) => {

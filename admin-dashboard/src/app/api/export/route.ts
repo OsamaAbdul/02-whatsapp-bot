@@ -6,10 +6,13 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const res = await fetch(`${BOT_API}/export?${searchParams.toString()}`, {
+    const res = await fetch(`${BOT_API}/export/csv?${searchParams.toString()}`, {
       cache: 'no-store',
       headers: getBotApiHeaders(),
     });
+    if (!res.ok) {
+      return NextResponse.json({ success: false, error: `Export failed (HTTP ${res.status})` }, { status: res.status });
+    }
     const blob = await res.blob();
     return new NextResponse(blob, {
       headers: {
