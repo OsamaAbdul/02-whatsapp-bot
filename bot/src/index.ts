@@ -127,6 +127,7 @@ app.post('/api/webhook', async (req: Request, res: Response) => {
     }
 
     res.status(200).json({ status: 'received', event: wasenderEvent || 'wasender' });
+    console.log(`🔔 WasenderAPI webhook received: event="${wasenderEvent}", dataKeys=${JSON.stringify(Object.keys(req.body?.data || {}))}`);
 
     if (wasenderEvent === 'poll.results') {
       const pollData = req.body.data || {};
@@ -144,10 +145,18 @@ app.post('/api/webhook', async (req: Request, res: Response) => {
       return;
     }
 
-    if (wasenderEvent.startsWith('messages') || Array.isArray(req.body?.data?.messages) || req.body?.data?.key) {
-      const messages = Array.isArray(req.body.data?.messages)
-        ? req.body.data.messages
-        : (req.body.data?.key ? [req.body.data] : []);
+    if (wasenderEvent.startsWith('messages') || req.body?.data?.messages || req.body?.data?.key) {
+      const rawMessages = req.body.data?.messages;
+      const messages = Array.isArray(rawMessages)
+        ? rawMessages
+        : rawMessages?.key
+          ? [rawMessages]
+          : req.body.data?.key
+            ? [req.body.data]
+            : [];
+      if (messages.length === 0) {
+        console.warn('⚠️ WasenderAPI webhook had 0 messages. Raw body:', JSON.stringify(req.body).slice(0, 400));
+      }
 
       for (const msg of messages) {
         try {
