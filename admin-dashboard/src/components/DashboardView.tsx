@@ -28,7 +28,8 @@ import {
   Zap,
   Bell,
   Shield,
-  UserPlus
+  UserPlus,
+  Upload
 } from 'lucide-react';
 
 interface Transaction {
@@ -105,6 +106,8 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
   const [newAuthRole, setNewAuthRole] = useState<'ADMIN' | 'STAFF'>('STAFF');
   const [authSaving, setAuthSaving] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [csvImporting, setCsvImporting] = useState(false);
+  const csvInputRef = React.useRef<HTMLInputElement | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Filters State
@@ -364,6 +367,85 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
       }
     } catch (err: any) {
       setAuthError(err.message || 'Network error');
+    }
+  };
+
+  const parseCsvLine = (line: string): string[] => {
+    const result: string[] = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === ',' && !inQuotes) {
+        result.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    result.push(current.trim());
+    return result;
+  };
+
+  const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCsvImporting(true);
+    try {
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (lines.length < 2) {
+        alert('CSV file must include a header row and at least one transaction row.');
+        return;
+      }
+
+      const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+      const findIdx = (candidates: string[]) => headers.findIndex((h) => candidates.some((c) => h.includes(c)));
+
+      const typeIdx = findIdx(['type']);
+      const amountIdx = findIdx(['amount']);
+      const categoryIdx = findIdx(['category']);
+      const descIdx = findIdx(['description', 'desc']);
+      const payerIdx = findIdx(['payer', 'payee', 'customer', 'vendor']);
+      const dateIdx = findIdx(['transaction_date', 'date']);
+
+      const transactions = lines.slice(1).map((line) => {
+        const cols = parseCsvLine(line);
+        return {
+          type: typeIdx >= 0 ? cols[typeIdx] : 'EXPENSE',
+          amount: amountIdx >= 0 ? cols[amountIdx] : '',
+          category: categoryIdx >= 0 ? cols[categoryIdx] : '',
+          description: descIdx >= 0 ? cols[descIdx] : '',
+          payer_or_payee: payerIdx >= 0 ? cols[payerIdx] : '',
+          transaction_date: dateIdx >= 0 ? cols[dateIdx] : ''
+        };
+      });
+
+      const res = await fetch('/api/transactions/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transactions })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        alert(json.error || 'Failed to import CSV');
+      } else {
+        alert(`Imported ${json.importedCount} transaction(s)${json.skippedCount ? ` (${json.skippedCount} skipped)` : ''}.`);
+        fetchOverview();
+        fetchTransactions();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to parse CSV file');
+    } finally {
+      setCsvImporting(false);
+      if (csvInputRef.current) csvInputRef.current.value = '';
     }
   };
 
@@ -1186,13 +1268,13 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
         <div className="p-3.5 sm:p-6 lg:p-8 space-y-4 sm:space-y-6">
           {/* EXECUTIVE KPI CARDS (Responsive 2x2 on Mobile, 4 Columns on Desktop) */}
           <section className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
-            {/* Total Inflow */}
+            {/* Total Amount (Money In) */}
             <motion.div
               whileHover={{ y: -2 }}
               className="white-card p-3.5 sm:p-5 flex flex-col justify-between"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10px] sm:text-[11px] font-bold tracking-wider text-slate-400 uppercase">Inflow</span>
+                <span className="text-[10px] sm:text-[11px] font-bold tracking-wider text-slate-400 uppercase">Total Amount</span>
                 <div className="flex h-6 w-6 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100">
                   <ArrowUpRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 </div>
@@ -1203,7 +1285,7 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] sm:text-xs">
                 <span className="font-semibold text-emerald-700 flex items-center gap-1 text-[10px] sm:text-[11px]">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Verified
+                  Money In
                 </span>
                 <span className="font-mono text-slate-400 text-[10px] sm:text-[11px]">
                   {totalTransactions} txns
@@ -1211,13 +1293,13 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
               </div>
             </motion.div>
 
-            {/* Total Outflow */}
+            {/* Debit (Total Money Out) */}
             <motion.div
               whileHover={{ y: -2 }}
               className="white-card p-3.5 sm:p-5 flex flex-col justify-between"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10px] sm:text-[11px] font-bold tracking-wider text-slate-400 uppercase">Outflow</span>
+                <span className="text-[10px] sm:text-[11px] font-bold tracking-wider text-slate-400 uppercase">Debit</span>
                 <div className="flex h-6 w-6 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-rose-50 text-rose-600 border border-rose-100">
                   <ArrowDownRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 </div>
@@ -1228,21 +1310,21 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] sm:text-xs">
                 <span className="font-semibold text-rose-700 flex items-center gap-1 text-[10px] sm:text-[11px]">
                   <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                  Expenses
+                  Total Money Out
                 </span>
                 <span className="font-mono text-slate-400 text-[10px] sm:text-[11px]">
-                  Costs
+                  Debits
                 </span>
               </div>
             </motion.div>
 
-            {/* Net Position */}
+            {/* Net Balance */}
             <motion.div
               whileHover={{ y: -2 }}
               className="white-card p-3.5 sm:p-5 flex flex-col justify-between"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10px] sm:text-[11px] font-bold tracking-wider text-slate-400 uppercase">Net Position</span>
+                <span className="text-[10px] sm:text-[11px] font-bold tracking-wider text-slate-400 uppercase">Net Balance</span>
                 <div className="flex h-6 w-6 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-purple-50 text-purple-600 border border-purple-100">
                   <DollarSign className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 </div>
@@ -1265,7 +1347,7 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
                   {overview && overview.netCashFlow >= 0 ? 'Surplus' : 'Deficit'}
                 </span>
                 <span className="font-mono text-slate-400 text-[10px] sm:text-[11px]">
-                  Net flow
+                  Remaining
                 </span>
               </div>
             </motion.div>
@@ -1372,6 +1454,25 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
                       <FileText className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                       <span>PDF</span>
                     </a>
+
+                    {/* Bulk Import CSV Button */}
+                    <input
+                      ref={csvInputRef}
+                      type="file"
+                      accept=".csv,text/csv"
+                      onChange={handleCsvUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={csvImporting}
+                      onClick={() => csvInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition-all shadow-xs cursor-pointer"
+                      title="CSV columns: type, amount, category, description, payer_or_payee, transaction_date"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-slate-600 shrink-0" />
+                      <span>{csvImporting ? 'Importing...' : 'Import CSV'}</span>
+                    </button>
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium px-1">
