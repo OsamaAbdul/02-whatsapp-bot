@@ -102,6 +102,54 @@ adminRouter.post('/transactions', (req: Request, res: Response) => {
   }
 });
 
+// 4b. Bulk Import Transactions (with exact dates)
+adminRouter.post('/transactions/bulk', (req: Request, res: Response) => {
+  try {
+    const items = Array.isArray(req.body?.transactions) ? req.body.transactions : [];
+    if (items.length === 0) {
+      return res.status(400).json({ error: 'transactions array is required and cannot be empty' });
+    }
+
+    let importedCount = 0;
+    let skippedCount = 0;
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i] || {};
+      const rawType = String(item.type || '').trim().toUpperCase();
+      const type = rawType === 'INCOME' || rawType === 'INFLOW' ? 'INCOME' : rawType === 'EXPENSE' || rawType === 'OUTFLOW' ? 'EXPENSE' : null;
+      const amount = parseFloat(String(item.amount ?? '').replace(/[^0-9.-]/g, ''));
+
+      if (!type || isNaN(amount) || amount <= 0) {
+        skippedCount++;
+        continue;
+      }
+
+      const category = String(item.category || (type === 'INCOME' ? 'Sales / Revenue' : 'Operating Expense')).trim();
+      const description = String(item.description || category).trim();
+      const dateStr = String(item.transaction_date || item.date || '').trim() || new Date().toISOString().split('T')[0];
+
+      LedgerRepository.insertTransaction({
+        id: `txn-csv-${Date.now()}-${i}-${Math.floor(Math.random() * 900 + 100)}`,
+        company_id: config.companyId,
+        chat_id: 'csv-import',
+        type,
+        amount,
+        category,
+        description,
+        payer_or_payee: item.payer_or_payee ? String(item.payer_or_payee).trim() : undefined,
+        transaction_date: dateStr,
+        raw_message: 'CSV Bulk Import via Admin Dashboard'
+      });
+      importedCount++;
+    }
+
+    res.status(201).json({ success: true, importedCount, skippedCount });
+  } catch (err: any) {
+    console.error('Error bulk importing transactions:', err);
+    res.status(500).json({ error: 'Failed to bulk import transactions', details: err.message });
+  }
+});
+
 // 5. Update Transaction
 adminRouter.put('/transactions/:id', (req: Request, res: Response) => {
   try {

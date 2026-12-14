@@ -742,7 +742,8 @@ async function handleTransactionCommit(chatId: string, rawText: string, aiResult
 
   // Process Debts / Receivables (Scenario 1 & 4)
   const committedDebts: DebtRecord[] = [];
-  const hasExplicitSchedule = /\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}|\b(?:today|tomorrow|next\s+week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(rawText);
+  const hasExplicitDateTime = /\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}/.test(rawText) ||
+    (/\b(?:tomorrow|next\s+week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(rawText) && /\d{1,2}:\d{2}/.test(rawText));
   const inlinePhoneMatch = rawText.match(/\b(0[789]\d{9}|\+\d{10,15})\b/);
   const inlinePhone = inlinePhoneMatch ? normalizePhoneNumber(inlinePhoneMatch[1]) : undefined;
 
@@ -754,7 +755,7 @@ async function handleTransactionCommit(chatId: string, rawText: string, aiResult
       customer_name: d.customer_name,
       customer_phone: inlinePhone || null,
       amount_due: d.amount_due,
-      due_date: hasExplicitSchedule ? d.due_date : 'UNSCHEDULED',
+      due_date: hasExplicitDateTime ? d.due_date : 'UNSCHEDULED',
       status: 'UNPAID',
       notes: d.notes
     };
@@ -785,19 +786,22 @@ async function handleTransactionCommit(chatId: string, rawText: string, aiResult
 
   await OpenWAService.sendText(chatId, reply);
 
-  // Prompt user to choose reminder date & time if none was specified
+  // Prompt user to choose reminder date, time & debtor phone if not explicitly provided
   for (const d of committedDebts) {
-    if (d.due_date === 'UNSCHEDULED') {
+    if (d.due_date === 'UNSCHEDULED' || !d.customer_phone) {
       const options = [
         '1. Tomorrow 9:00 AM',
         '2. In 3 Days 9:00 AM',
         '3. Next Week 9:00 AM',
-        '4. Custom Date & Time'
+        '4. Custom Date, Time & Phone'
       ];
       try {
+        const promptTitle = d.due_date === 'UNSCHEDULED'
+          ? `Set reminder for ${d.customer_name} (₦${d.amount_due.toLocaleString()}) — tap an option or reply: YYYY-MM-DD HH:mm phone 080...`
+          : `Add debtor phone for ${d.customer_name} — reply: ${d.due_date} phone 080...`;
         const pollRes = await OpenWAService.sendPoll(
           chatId,
-          `When should I remind you about ${d.customer_name} (₦${d.amount_due.toLocaleString()})?`,
+          promptTitle,
           options
         );
         const actionId = pollRes?.messageId || pollRes?.id || `debttime-${Date.now()}`;
