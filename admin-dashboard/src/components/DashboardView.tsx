@@ -52,6 +52,7 @@ interface Debt {
   company_id: string;
   chat_id: string;
   customer_name: string;
+  customer_phone?: string | null;
   amount_due: number;
   due_date: string;
   status: 'UNPAID' | 'SETTLED' | 'POSTPONED';
@@ -156,9 +157,11 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
   const [debtModalOpen, setDebtModalOpen] = useState(false);
   const [editingDebt, setEditingDebt] = useState<Debt | null>(null);
   const [debtCustomerName, setDebtCustomerName] = useState('');
+  const [debtCustomerPhone, setDebtCustomerPhone] = useState('');
   const [debtAmount, setDebtAmount] = useState('');
   const [debtDueDate, setDebtDueDate] = useState('');
   const [debtDueTime, setDebtDueTime] = useState('');
+  const [debtAmPm, setDebtAmPm] = useState<'AM' | 'PM'>('AM');
   const [debtNotes, setDebtNotes] = useState('');
   const [triggeringDebtId, setTriggeringDebtId] = useState<string | null>(null);
 
@@ -631,17 +634,23 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
   };
 
   // Open Add Debt & Reminder Modal
+  const setTimeFromDateObj = (d: Date) => {
+    setDebtDueDate(d.toISOString().split('T')[0]);
+    const h24 = d.getHours();
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const period: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    setDebtDueTime(`${String(h12).padStart(2, '0')}:${mm}`);
+    setDebtAmPm(period);
+  };
+
   const openAddDebtModal = () => {
     setEditingDebt(null);
     setDebtCustomerName('');
+    setDebtCustomerPhone('');
     setDebtAmount('');
-    const now = new Date();
-    setDebtDueDate(now.toISOString().split('T')[0]);
-    // Default to +2 mins from now for easy real-time testing
-    const future = new Date(now.getTime() + 2 * 60 * 1000);
-    const hh = String(future.getHours()).padStart(2, '0');
-    const mm = String(future.getMinutes()).padStart(2, '0');
-    setDebtDueTime(`${hh}:${mm}`);
+    const future = new Date(Date.now() + 2 * 60 * 1000);
+    setTimeFromDateObj(future);
     setDebtNotes('');
     setDebtModalOpen(true);
   };
@@ -650,15 +659,27 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
   const openEditDebtModal = (d: Debt) => {
     setEditingDebt(d);
     setDebtCustomerName(d.customer_name);
+    setDebtCustomerPhone(d.customer_phone || '');
     setDebtAmount(d.amount_due.toString());
     const cleaned = (d.due_date || '').trim().replace('T', ' ');
     if (cleaned.includes(' ')) {
       const [datePart, timePart] = cleaned.split(' ');
       setDebtDueDate(datePart);
-      setDebtDueTime(timePart.slice(0, 5));
+      const [hStr, mStr] = timePart.slice(0, 5).split(':');
+      const h24 = parseInt(hStr, 10);
+      if (!isNaN(h24)) {
+        const period: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
+        const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+        setDebtDueTime(`${String(h12).padStart(2, '0')}:${mStr || '00'}`);
+        setDebtAmPm(period);
+      } else {
+        setDebtDueTime('09:00');
+        setDebtAmPm('AM');
+      }
     } else {
-      setDebtDueDate(cleaned);
-      setDebtDueTime('12:00');
+      setDebtDueDate(cleaned === 'UNSCHEDULED' ? new Date().toISOString().split('T')[0] : cleaned);
+      setDebtDueTime('09:00');
+      setDebtAmPm('AM');
     }
     setDebtNotes(d.notes || '');
     setDebtModalOpen(true);
@@ -673,7 +694,18 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
       return;
     }
 
-    const combinedDue = debtDueTime ? `${debtDueDate} ${debtDueTime}` : debtDueDate;
+    let time24 = '09:00';
+    if (debtDueTime) {
+      const [hStr, mStr] = debtDueTime.split(':');
+      let h = parseInt(hStr, 10);
+      const m = String(parseInt(mStr || '0', 10) || 0).padStart(2, '0');
+      if (!isNaN(h)) {
+        if (debtAmPm === 'PM' && h < 12) h += 12;
+        if (debtAmPm === 'AM' && h === 12) h = 0;
+        time24 = `${String(h).padStart(2, '0')}:${m}`;
+      }
+    }
+    const combinedDue = `${debtDueDate} ${time24}`;
 
     try {
       if (editingDebt) {
@@ -682,6 +714,7 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             customer_name: debtCustomerName.trim(),
+            customer_phone: debtCustomerPhone.trim() || null,
             amount_due: amountNum,
             due_date: combinedDue,
             notes: debtNotes.trim(),
@@ -703,6 +736,7 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             customer_name: debtCustomerName.trim(),
+            customer_phone: debtCustomerPhone.trim() || null,
             amount_due: amountNum,
             due_date: combinedDue,
             notes: debtNotes.trim(),
@@ -2862,22 +2896,14 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
                   <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        const d = new Date(Date.now() + 60 * 1000);
-                        setDebtDueDate(d.toISOString().split('T')[0]);
-                        setDebtDueTime(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
-                      }}
+                      onClick={() => setTimeFromDateObj(new Date(Date.now() + 60 * 1000))}
                       className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 transition-colors"
                     >
                       ⚡ In 1 Min (Live Test)
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        const d = new Date(Date.now() + 5 * 60 * 1000);
-                        setDebtDueDate(d.toISOString().split('T')[0]);
-                        setDebtDueTime(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
-                      }}
+                      onClick={() => setTimeFromDateObj(new Date(Date.now() + 5 * 60 * 1000))}
                       className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors"
                     >
                       ⚡ In 5 Mins
@@ -2888,6 +2914,7 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
                         const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
                         setDebtDueDate(d.toISOString().split('T')[0]);
                         setDebtDueTime('09:00');
+                        setDebtAmPm('AM');
                       }}
                       className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
                     >
@@ -2899,6 +2926,7 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
                         const d = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
                         setDebtDueDate(d.toISOString().split('T')[0]);
                         setDebtDueTime('12:00');
+                        setDebtAmPm('PM');
                       }}
                       className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
                     >
@@ -2908,7 +2936,7 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="col-span-1 sm:col-span-2">
+                  <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">Customer / Debtor Name</label>
                     <input
                       type="text"
@@ -2917,6 +2945,17 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
                       value={debtCustomerName}
                       onChange={(e) => setDebtCustomerName(e.target.value)}
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Debtor Phone Number</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 08012345678 or 2348012345678"
+                      value={debtCustomerPhone}
+                      onChange={(e) => setDebtCustomerPhone(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
                     />
                   </div>
 
@@ -2945,14 +2984,35 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Reminder Time</label>
-                    <input
-                      type="time"
-                      required
-                      value={debtDueTime}
-                      onChange={(e) => setDebtDueTime(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                    />
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Reminder Time (AM / PM)</label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        required
+                        placeholder="09:00"
+                        pattern="^(0?[1-9]|1[0-2]):[0-5][0-9]$"
+                        title="12-hour format HH:MM (e.g. 09:30)"
+                        value={debtDueTime}
+                        onChange={(e) => setDebtDueTime(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
+                      />
+                      <div className="flex rounded-xl border border-slate-200 overflow-hidden shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setDebtAmPm('AM')}
+                          className={`px-2.5 py-2 text-xs font-bold transition-colors ${debtAmPm === 'AM' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-100'}`}
+                        >
+                          AM
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDebtAmPm('PM')}
+                          className={`px-2.5 py-2 text-xs font-bold transition-colors ${debtAmPm === 'PM' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-100'}`}
+                        >
+                          PM
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="col-span-1 sm:col-span-2">
