@@ -18,9 +18,13 @@ export function getBotApiHeaders(extraHeaders: Record<string, string> = {}) {
 
 export async function safeFetchJson(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: any }> {
   try {
+    const extraHeaders = (init?.headers as Record<string, string>) || {};
+    if (init?.body && !extraHeaders['Content-Type'] && !extraHeaders['content-type']) {
+      extraHeaders['Content-Type'] = 'application/json';
+    }
     const res = await fetch(url, {
       ...init,
-      headers: getBotApiHeaders((init?.headers as Record<string, string>) || {}),
+      headers: getBotApiHeaders(extraHeaders),
     });
 
     const text = await res.text();
