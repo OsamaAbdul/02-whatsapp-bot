@@ -370,7 +370,7 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
     }
   };
 
-  const parseCsvLine = (line: string): string[] => {
+  const parseCsvLine = (line: string, delimiter: string = ','): string[] => {
     const result: string[] = [];
     let current = '';
     let inQuotes = false;
@@ -383,7 +383,7 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
         } else {
           inQuotes = !inQuotes;
         }
-      } else if (ch === ',' && !inQuotes) {
+      } else if (ch === delimiter && !inQuotes) {
         result.push(current.trim());
         current = '';
       } else {
@@ -406,21 +406,41 @@ export default function DashboardView({ initialTargetId }: { initialTargetId?: s
         return;
       }
 
-      const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+      const headerLine = lines[0];
+      const delimiter = headerLine.includes('\t') ? '\t' : (headerLine.split(';').length > headerLine.split(',').length ? ';' : ',');
+
+      const headers = parseCsvLine(headerLine, delimiter).map((h) => h.replace(/^\uFEFF/, '').toLowerCase());
       const findIdx = (candidates: string[]) => headers.findIndex((h) => candidates.some((c) => h.includes(c)));
 
-      const typeIdx = findIdx(['type']);
-      const amountIdx = findIdx(['amount']);
-      const categoryIdx = findIdx(['category']);
-      const descIdx = findIdx(['description', 'desc']);
-      const payerIdx = findIdx(['payer', 'payee', 'customer', 'vendor']);
-      const dateIdx = findIdx(['transaction_date', 'date']);
+      const typeIdx = findIdx(['type', 'flow', 'kind']);
+      const amountIdx = findIdx(['amount', 'total', 'price', 'cost', 'value', 'ngn', 'sum']);
+      const creditIdx = findIdx(['credit', 'inflow', 'income', 'deposit']);
+      const debitIdx = findIdx(['debit', 'outflow', 'expense', 'withdrawal', 'spent']);
+      const categoryIdx = findIdx(['category', 'cat']);
+      const descIdx = findIdx(['description', 'desc', 'item', 'details', 'narration', 'memo']);
+      const payerIdx = findIdx(['payer', 'payee', 'customer', 'vendor', 'name']);
+      const dateIdx = findIdx(['transaction_date', 'date', 'day', 'created']);
 
       const transactions = lines.slice(1).map((line) => {
-        const cols = parseCsvLine(line);
+        const cols = parseCsvLine(line, delimiter);
+        let rowType = typeIdx >= 0 ? cols[typeIdx] : '';
+        let rowAmount = amountIdx >= 0 ? cols[amountIdx] : '';
+
+        if (!rowAmount && (creditIdx >= 0 || debitIdx >= 0)) {
+          const creditVal = creditIdx >= 0 ? cols[creditIdx] : '';
+          const debitVal = debitIdx >= 0 ? cols[debitIdx] : '';
+          if (creditVal && parseFloat(creditVal.replace(/[^0-9.-]/g, '')) > 0) {
+            rowType = rowType || 'INCOME';
+            rowAmount = creditVal;
+          } else if (debitVal && parseFloat(debitVal.replace(/[^0-9.-]/g, '')) > 0) {
+            rowType = rowType || 'EXPENSE';
+            rowAmount = debitVal;
+          }
+        }
+
         return {
-          type: typeIdx >= 0 ? cols[typeIdx] : 'EXPENSE',
-          amount: amountIdx >= 0 ? cols[amountIdx] : '',
+          type: rowType || 'EXPENSE',
+          amount: rowAmount,
           category: categoryIdx >= 0 ? cols[categoryIdx] : '',
           description: descIdx >= 0 ? cols[descIdx] : '',
           payer_or_payee: payerIdx >= 0 ? cols[payerIdx] : '',

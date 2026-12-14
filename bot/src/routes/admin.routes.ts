@@ -116,10 +116,12 @@ adminRouter.post('/transactions/bulk', (req: Request, res: Response) => {
     for (let i = 0; i < items.length; i++) {
       const item = items[i] || {};
       const rawType = String(item.type || '').trim().toUpperCase();
-      const type = rawType === 'INCOME' || rawType === 'INFLOW' ? 'INCOME' : rawType === 'EXPENSE' || rawType === 'OUTFLOW' ? 'EXPENSE' : null;
+      const isIncome = ['INCOME', 'INFLOW', 'CREDIT', 'CR', 'RECEIVED', 'SALE', 'SALES', 'DEPOSIT'].includes(rawType);
+      const isExpense = ['EXPENSE', 'OUTFLOW', 'DEBIT', 'DR', 'PAID', 'SPENT', 'WITHDRAWAL', 'COST'].includes(rawType);
+      const type: 'INCOME' | 'EXPENSE' = isIncome ? 'INCOME' : (isExpense || !rawType ? 'EXPENSE' : 'EXPENSE');
       const amount = parseFloat(String(item.amount ?? '').replace(/[^0-9.-]/g, ''));
 
-      if (!type || isNaN(amount) || amount <= 0) {
+      if (isNaN(amount) || amount <= 0) {
         skippedCount++;
         continue;
       }
