@@ -347,6 +347,19 @@ export async function handleIncomingMessage(data: any) {
   // Context-aware Quick Action Shortcuts:
   const pendingAction = LedgerRepository.getLatestPollActionByChat(chatId);
 
+  // -1. Pending DEBT_TIME_SETUP: user taps/replies 1-4 or sends custom "YYYY-MM-DD HH:mm [phone ...]"
+  if (pendingAction?.action_type === 'DEBT_TIME_SETUP') {
+    const debtId = pendingAction.payload?.debtId;
+    const customerName = pendingAction.payload?.customerName;
+    if (/^[1-4]$/.test(text) || /\d{4}-\d{2}-\d{2}/.test(text)) {
+      if (text !== '4') {
+        LedgerRepository.deletePollAction(pendingAction.poll_id);
+      }
+      await applyDebtReminderPreset(chatId, debtId, customerName, text);
+      return;
+    }
+  }
+
   // 0. Main Menu numbered selection (1-6) when no receipt/debt confirmation is overriding 1-3
   if (/^[1-6]$/.test(text)) {
     const isReceiptOrDebtOverride =
@@ -729,14 +742,19 @@ async function handleTransactionCommit(chatId: string, rawText: string, aiResult
 
   // Process Debts / Receivables (Scenario 1 & 4)
   const committedDebts: DebtRecord[] = [];
+  const hasExplicitSchedule = /\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}|\b(?:today|tomorrow|next\s+week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(rawText);
+  const inlinePhoneMatch = rawText.match(/\b(0[789]\d{9}|\+\d{10,15})\b/);
+  const inlinePhone = inlinePhoneMatch ? normalizePhoneNumber(inlinePhoneMatch[1]) : undefined;
+
   for (const d of aiResult.debts_receivables) {
     const debtRecord: DebtRecord = {
       id: `debt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       company_id: config.companyId,
       chat_id: chatId,
       customer_name: d.customer_name,
+      customer_phone: inlinePhone || null,
       amount_due: d.amount_due,
-      due_date: d.due_date,
+      due_date: hasExplicitSchedule ? d.due_date : 'UNSCHEDULED',
       status: 'UNPAID',
       notes: d.notes
     };
@@ -753,7 +771,8 @@ async function handleTransactionCommit(chatId: string, rawText: string, aiResult
   }
 
   for (const d of committedDebts) {
-    reply += `• Receivable: ₦${d.amount_due.toLocaleString()} — ${d.customer_name} (Due ${d.due_date})\n`;
+    const dueLabel = d.due_date === 'UNSCHEDULED' ? 'Reminder not set' : `Due ${d.due_date}`;
+    reply += `• Receivable: ₦${d.amount_due.toLocaleString()} — ${d.customer_name} (${dueLabel})\n`;
   }
 
   const summary = LedgerRepository.getCompanyLedgerSummary(config.companyId);
@@ -765,6 +784,32 @@ async function handleTransactionCommit(chatId: string, rawText: string, aiResult
   reply += `\nManage: ${config.adminBaseUrl}/records/manage/${txnLink}`;
 
   await OpenWAService.sendText(chatId, reply);
+
+  // Prompt user to choose reminder date & time if none was specified
+  for (const d of committedDebts) {
+    if (d.due_date === 'UNSCHEDULED') {
+      const options = [
+        '1. Tomorrow 9:00 AM',
+        '2. In 3 Days 9:00 AM',
+        '3. Next Week 9:00 AM',
+        '4. Custom Date & Time'
+      ];
+      try {
+        const pollRes = await OpenWAService.sendPoll(
+          chatId,
+          `When should I remind you about ${d.customer_name} (₦${d.amount_due.toLocaleString()})?`,
+          options
+        );
+        const actionId = pollRes?.messageId || pollRes?.id || `debttime-${Date.now()}`;
+        LedgerRepository.insertPollAction(actionId, chatId, 'DEBT_TIME_SETUP', {
+          debtId: d.id,
+          customerName: d.customer_name
+        });
+      } catch (e: any) {
+        console.warn('Debt time setup prompt fallback:', e?.message || e);
+      }
+    }
+  }
 
   // If a duplicate was detected, send interactive action buttons/poll
   if (potentialDuplicateFound) {
@@ -970,6 +1015,75 @@ export async function executeMenuOption(chatId: string, selectedOption: string) 
     return;
   }
   await sendMainMenu(chatId);
+}
+
+export async function applyDebtReminderPreset(
+  chatId: string,
+  debtId: string | undefined,
+  customerName: string | undefined,
+  selection: string
+) {
+  const opt = (selection || '').trim();
+  const debt = debtId ? LedgerRepository.getDebtById(debtId) : null;
+  const targetName = debt?.customer_name || customerName || 'Customer';
+
+  if (opt === '4' || opt.toLowerCase().includes('custom')) {
+    await OpenWAService.sendText(
+      chatId,
+      `*Set Custom Reminder*\n` +
+      `Reply with date & time for *${targetName}*:\n` +
+      `• _2026-12-20 14:30_\n` +
+      `• _2026-12-20 14:30 phone 08012345678_`
+    );
+    return;
+  }
+
+  let dueDateStr = '';
+  let phoneUpdate: string | undefined;
+
+  const customDateMatch = opt.match(/(\d{4}-\d{2}-\d{2})/);
+  if (customDateMatch) {
+    const timeMatch = opt.match(/\b(\d{1,2}:\d{2})(?:\s*(am|pm))?\b/i);
+    let timeStr = '09:00';
+    if (timeMatch) {
+      let [h, m] = timeMatch[1].split(':').map(Number);
+      const ampm = timeMatch[2]?.toLowerCase();
+      if (ampm === 'pm' && h < 12) h += 12;
+      if (ampm === 'am' && h === 12) h = 0;
+      timeStr = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+    dueDateStr = `${customDateMatch[1]} ${timeStr}`;
+    const phoneMatch = opt.match(/\b(0[789]\d{9}|\+\d{10,15})\b/);
+    if (phoneMatch) phoneUpdate = normalizePhoneNumber(phoneMatch[1]);
+  } else {
+    const d = new Date();
+    if (opt === '1' || opt.toLowerCase().includes('tomorrow')) {
+      d.setDate(d.getDate() + 1);
+    } else if (opt === '2' || opt.toLowerCase().includes('3 days')) {
+      d.setDate(d.getDate() + 3);
+    } else if (opt === '3' || opt.toLowerCase().includes('next week')) {
+      d.setDate(d.getDate() + 7);
+    } else {
+      d.setDate(d.getDate() + 1);
+    }
+    dueDateStr = `${d.toISOString().split('T')[0]} 09:00`;
+  }
+
+  if (debt) {
+    LedgerRepository.updateDebt(debt.id, {
+      due_date: dueDateStr,
+      last_reminded_at: null as any,
+      ...(phoneUpdate ? { customer_phone: phoneUpdate } : {})
+    });
+  }
+
+  await OpenWAService.sendText(
+    chatId,
+    `*Reminder Scheduled*\n` +
+    `• Customer: ${targetName}\n` +
+    `• Next Reminder: ${dueDateStr}` +
+    (phoneUpdate ? `\n• Phone: +${phoneUpdate}` : '')
+  );
 }
 
 async function handleReceiptImageUpload(chatId: string, data: any) {

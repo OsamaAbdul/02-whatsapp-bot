@@ -131,14 +131,28 @@ app.post('/api/webhook', async (req: Request, res: Response) => {
 
     if (wasenderEvent === 'poll.results') {
       const pollData = req.body.data || {};
-      const selected = Array.isArray(pollData.selectedOptions) ? pollData.selectedOptions[0] : (pollData.selectedOption || '');
-      const voter = pollData.voter || pollData.from || pollData.chatId;
+      let selected = Array.isArray(pollData.selectedOptions) ? pollData.selectedOptions[0] : (pollData.selectedOption || '');
+      let voter = pollData.voter || pollData.from || pollData.chatId || pollData.key?.remoteJid;
+
+      // Official WasenderAPI poll.results format: data.pollResult = [{ name, voters: [...] }]
+      if (!selected && Array.isArray(pollData.pollResult)) {
+        const voted = pollData.pollResult.find((r: any) => Array.isArray(r.voters) && r.voters.length > 0);
+        if (voted) {
+          selected = voted.name || '';
+          voter = voted.voters[0] || voter;
+        }
+      }
+
+      const chatId = pollData.chatId || pollData.key?.remoteJid || voter;
+      const pollMessageId = pollData.pollMessageId || pollData.messageId || pollData.key?.id;
+
       if (voter && selected) {
+        console.log(`🗳️ WasenderAPI [poll.results]: "${selected}" from ${voter} (pollId: ${pollMessageId})`);
         await handlePollVote({
-          chatId: pollData.chatId || voter,
+          chatId,
           voterId: voter,
           from: voter,
-          pollMessageId: pollData.pollMessageId || pollData.messageId,
+          pollMessageId,
           selectedOption: selected
         });
       }

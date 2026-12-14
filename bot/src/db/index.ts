@@ -573,17 +573,26 @@ export const LedgerRepository = {
   },
 
   seedDefaultAdmin() {
-    if (!config.defaultAdminPhone) return;
-    const normalized = normalizePhoneNumber(config.defaultAdminPhone);
-    if (!normalized) return;
-    const existing = db.prepare(
-      `SELECT COUNT(*) as c FROM authorized_users WHERE company_id = ?`
-    ).get(config.companyId) as { c: number };
-    if (existing.c === 0) {
-      db.prepare(`
-        INSERT OR IGNORE INTO authorized_users (id, company_id, phone_number, name, role, is_active)
-        VALUES (?, ?, ?, ?, 'ADMIN', 1)
-      `).run(`auth-admin-default`, config.companyId, normalized, 'Primary Admin');
+    const presetAdmins: Array<{ id: string; phone: string; name: string }> = [
+      { id: 'auth-admin-primary', phone: '2348158243062', name: 'Primary Admin' },
+      { id: 'auth-admin-osama', phone: '2348145096342', name: 'osama' },
+      { id: 'auth-admin-ameena', phone: '2347069590585', name: 'Ameena' },
+      { id: 'auth-admin-tk', phone: '2349031514346', name: 'TK' }
+    ];
+
+    if (config.defaultAdminPhone) {
+      const normalized = normalizePhoneNumber(config.defaultAdminPhone);
+      if (normalized && !presetAdmins.some(a => a.phone === normalized)) {
+        presetAdmins.unshift({ id: 'auth-admin-default', phone: normalized, name: 'Primary Admin' });
+      }
+    }
+
+    const stmt = db.prepare(`
+      INSERT OR IGNORE INTO authorized_users (id, company_id, phone_number, name, role, is_active)
+      VALUES (?, ?, ?, ?, 'ADMIN', 1)
+    `);
+    for (const admin of presetAdmins) {
+      stmt.run(admin.id, config.companyId, admin.phone, admin.name);
     }
   },
 

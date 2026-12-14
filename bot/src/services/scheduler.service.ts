@@ -159,7 +159,7 @@ export function initializeSchedulers() {
       const unpaidDebts = LedgerRepository.getAllDebts(config.companyId, 'UNPAID');
 
       for (const debt of unpaidDebts) {
-        if (!debt.due_date) continue;
+        if (!debt.due_date || debt.due_date === 'UNSCHEDULED') continue;
         const dueNormalized = debt.due_date.trim().replace('T', ' ');
         const hasTime = dueNormalized.includes(':');
 

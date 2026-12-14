@@ -1,6 +1,6 @@
 import { LedgerRepository } from '../db/index.js';
 import { OpenWAService } from '../services/openwa.service.js';
-import { executeDebtAction, confirmAndPostReceipt, notifyUnauthorizedUser, executeMenuOption } from './message.handler.js';
+import { executeDebtAction, confirmAndPostReceipt, notifyUnauthorizedUser, executeMenuOption, applyDebtReminderPreset } from './message.handler.js';
 import { config } from '../config.js';
 
 export async function handlePollVote(data: any) {
@@ -45,6 +45,22 @@ export async function handlePollVote(data: any) {
   ) {
     if (action?.poll_id) LedgerRepository.deletePollAction(action.poll_id);
     await executeMenuOption(chatId, selectedOption);
+    return;
+  }
+
+  // 0b. DEBT REMINDER TIME SETUP
+  if (
+    actionType === 'DEBT_TIME_SETUP' ||
+    selectedOption.includes('Tomorrow 9:00 AM') ||
+    selectedOption.includes('In 3 Days') ||
+    selectedOption.includes('Next Week') ||
+    selectedOption.includes('Custom Date')
+  ) {
+    const isCustom = selectedOption.toLowerCase().includes('custom') || selectedOption === '4';
+    if (!isCustom && action?.poll_id) {
+      LedgerRepository.deletePollAction(action.poll_id);
+    }
+    await applyDebtReminderPreset(chatId, action?.payload?.debtId, action?.payload?.customerName, selectedOption);
     return;
   }
 
